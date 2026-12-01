@@ -181,6 +181,11 @@ return min(dated, key=lambda r: r.Date).Meet if dated else tied[0].Meet
    - A row with no event or best is hidden, and a missing date or meet is left out. With nothing to show: "No personal bests yet." Rows are not tappable and nothing collapses.
 2. **Meets**
    - Newest first, showing name, date, location and result count (`ResultCount`).
+   - Tabs "Personal Bests" and "Meets"; the list is at `/meets`. All meets, in one flat card: no athlete switcher, year headings or paging.
+   - Two lines per meet: name with the count on the right, then date and location. Dates as on Personal Bests.
+   - Order: by date, future meets included as they are, so at the top. Meets with no date go last. Same date (or none): most recently added first.
+   - Count: "5 results", "1 result" or "No results"; left out when the cell is empty or an error.
+   - A missing date or location is left out. A meet with a blank name is hidden. With nothing to show: "No meets yet. Add them in Grist." Rows are not tappable until meet detail exists.
    - "New meet": name, date (native date input), location. Prefill location with the last one used.
 3. **Meet detail**
    - Header with name, date and location, plus edit.

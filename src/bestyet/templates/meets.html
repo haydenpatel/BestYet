@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Meets - BestYet{% endblock %}
+{% block heading %}Meets{% endblock %}
+{% block body %}
+{% if meets %}
+<ul class="card">
+  {% for meet in meets %}
+  <li>
+    <div class="meet-line">
+      <span class="meet-name">{{ meet.name }}</span>
+      {# Grist's count; none is shown for an empty or error cell. #}
+      {% set count = meet.result_count %}
+      {% if count is not none %}
+      <span class="meet-count">{% if count == 0 %}No results{% elif count == 1 %}1 result{% else %}{{ count }} results{% endif %}</span>
+      {% endif %}
+    </div>
+    {% set detail = [meet.date and meet.date|day(today), meet.location]|select|join(" · ") %}
+    {% if detail %}<div class="meet-detail">{{ detail }}</div>{% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="note">No meets yet. Add them in Grist.</p>
+{% endif %}
+{% endblock %}

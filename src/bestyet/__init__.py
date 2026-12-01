@@ -4,7 +4,7 @@ import click
 import httpx
 from flask import Flask, render_template, request
 
-from bestyet import dates, errors, marks, pbs
+from bestyet import dates, errors, marks, meets, pbs
 from bestyet.check import FIX_HINT, ContractError, require_contract
 from bestyet.config import Config, ConfigError
 from bestyet.data import Data, current_data
@@ -71,6 +71,14 @@ def create_app(
             athletes=athletes,
             selected=selected,
             groups=groups,
+            today=dates.today(config.tz),
+        )
+
+    @app.get("/meets")
+    def meet_list():
+        return render_template(
+            "meets.html",
+            meets=meets.newest_first(current_data().meets()),
             today=dates.today(config.tz),
         )
 

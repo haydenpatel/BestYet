@@ -38,7 +38,7 @@ class Meet:
     name: str
     date: date | None
     location: str | None
-    result_count: int
+    result_count: int | None
 
 
 @dataclass(frozen=True)
@@ -88,6 +88,11 @@ def _int(value: object) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) and value else None
 
 
+def _count(value: object) -> int | None:
+    """A count cell, where 0 is a count. None when it is empty or an error cell."""
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
 def _number(value: object) -> float | None:
     if isinstance(value, bool) or not isinstance(value, int | float):
         return None
@@ -134,7 +139,7 @@ class Data:
                 name,
                 dates.from_grist(f.get("Date")),
                 _text(f.get("Location")),
-                _int(f.get("ResultCount")) or 0,
+                _count(f.get("ResultCount")),
             )
             for r in self._client.records("Meets")
             if (name := _text((f := r["fields"]).get("Name")))

@@ -1,0 +1,125 @@
+import re
+from datetime import date
+
+import pytest
+
+from bestyet import dates
+
+EMPTY = "No meets yet. Add them in Grist."
+
+
+@pytest.fixture(autouse=True)
+def today(monkeypatch):
+    monkeypatch.setattr(dates, "today", lambda tz: date(2026, 12, 1))
+
+
+def meet(row_id, name, day=None, location=None, count=0):
+    return {
+        "id": row_id,
+        "fields": {
+            "Name": name,
+            "Date": day and dates.to_grist(date.fromisoformat(day)),
+            "Location": location,
+            "ResultCount": count,
+        },
+    }
+
+
+def rows(web):
+    """The listed meets as (name, count, detail line), "" for a part that is left out."""
+    html = web.get("/meets").text
+    found = []
+    for row in re.findall(r"<li>(.*?)</li>", html, re.DOTALL):
+        parts = (
+            re.search(rf'class="meet-{part}">([^<]*)<', row) for part in ("name", "count", "detail")
+        )
+        found.append(tuple(m[1] if m else "" for m in parts))
+    return found
+
+
+def test_demo_meets_newest_first_with_grists_counts(web):
+    assert rows(web) == [
+        ("Demo Meet 2", "5 results", "18 Apr · Demo Stadium"),
+        ("Demo Meet 1", "3 results", "7 Mar · Demo Field"),
+    ]
+
+
+def test_order_dates_ties_future_and_undated(fake, web):
+    fake.rows["Meets"] = [
+        meet(1, "Undated older"),
+        meet(2, "Last year", "2025-12-06"),
+        meet(3, "Same day, added first", "2026-10-10"),
+        meet(4, "Future", "2027-02-13"),
+        meet(5, "Same day, added later", "2026-10-10"),
+        meet(6, "Undated newer"),
+    ]
+    assert [(name, detail) for name, _, detail in rows(web)] == [
+        ("Future", "13 Feb 2027"),
+        ("Same day, added later", "10 Oct"),
+        ("Same day, added first", "10 Oct"),
+        ("Last year", "6 Dec 2025"),
+        ("Undated newer", ""),
+        ("Undated older", ""),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("cell", "shown"),
+    [
+        (0, "No results"),
+        (1, "1 result"),
+        (124, "124 results"),
+        (None, ""),
+        (["E", "ValueError"], ""),
+    ],
+)
+def test_count_wording(fake, web, cell, shown):
+    fake.rows["Meets"] = [meet(1, "Invented Meet", count=cell)]
+    assert rows(web) == [("Invented Meet", shown, "")]
+
+
+def test_missing_parts_are_left_out(fake, web):
+    fake.rows["Meets"] = [meet(1, "No place", "2026-05-02"), meet(2, "No date", location="Oval")]
+    assert [detail for _, _, detail in rows(web)] == ["2 May", "Oval"]
+
+
+def test_a_blank_name_is_hidden(fake, web):
+    fake.rows["Meets"] = [meet(1, "  ", "2026-05-02")]
+    assert rows(web) == []
+    assert EMPTY in web.get("/meets").text
+
+
+def test_no_meets(fake, web):
+    fake.rows["Meets"] = []
+    html = web.get("/meets").text
+    assert EMPTY in html
+    assert 'class="card"' not in html
+
+
+def test_one_flat_card_of_plain_rows_with_no_switcher(web):
+    html = web.get("/meets").text
+    main = html[html.index("<main>") : html.index("</main>")]
+    assert main.count('class="card"') == 1
+    assert "<a " not in main
+    assert "data-athlete-chips" not in html
+
+
+def test_names_and_locations_are_escaped(fake, web):
+    fake.rows["Meets"] = [meet(1, "<b>Meet</b>", location="<i>Field</i>")]
+    html = web.get("/meets").text
+    assert "<b>" not in html and "<i>" not in html
+    assert "&lt;b&gt;Meet" in html and "&lt;i&gt;Field" in html
+
+
+def test_the_page_is_titled_and_its_tab_marked(web):
+    html = web.get("/meets").text
+    assert "<title>Meets - BestYet</title>" in html
+    assert "<h1>Meets</h1>" in html
+    tabs = re.findall(r'<a id="tab-\w+" href="([^"]*)"([^>]*)>([^<]*)</a>', html)
+    assert tabs == [("/", "", "Personal Bests"), ("/meets", ' aria-current="page"', "Meets")]
+    assert 'href="/meets">Meets</a>' in web.get("/").text
+
+
+def test_the_screen_never_writes(fake, web):
+    web.get("/meets")
+    assert fake.writes == []
