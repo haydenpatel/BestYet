@@ -47,6 +47,11 @@ def test_meets_carry_grists_result_count(fake, data):
     assert data.meets()[0].result_count == 0
 
 
+def test_meet_result_counts_are_never_worked_out_from_the_results(fake, data):
+    fake.rows["Meets"][0]["fields"]["ResultCount"] = 41  # not how many Results rows point at it
+    assert data.meets()[0].result_count == 41
+
+
 def test_events_have_a_category(fake, data):
     fake.rows["Events"][1]["fields"]["Category"] = None  # an empty cell
     events = data.events()
