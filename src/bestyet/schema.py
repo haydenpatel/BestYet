@@ -37,6 +37,9 @@ class Column:
     recalc_deps: tuple[str, ...] | None = None
     visible_col: str | None = None  # Ref columns: id of the target column shown (its name)
     label: str | None = None  # column label the init script sets; None: Grist uses the id
+    # True: a formula the app only displays and that feeds nothing it reads, so a differing
+    # formula is a suggestion, not a difference. False: BestYet relies on what it computes.
+    display_only: bool = False
 
 
 @dataclass(frozen=True)

@@ -1,3 +1,5 @@
+import dataclasses
+
 import pytest
 from fake_grist import BASE, DOC, KEY, FakeGrist
 from init_helpers import ENV, run, source_files
@@ -203,23 +205,53 @@ def test_formula_kind_type_and_missing_formula_are_differences():
     assert findings(fake).suggestions == []
 
 
-def test_a_different_formula_trigger_or_shown_column_is_a_suggestion():
+def test_a_different_formula_or_trigger_is_a_difference_for_bestyet_init():
     fake = initialised()
     fake.tables["Meets"]["ResultCount"]["formula"] = "0"
     results = fake.tables["Results"]
     results["Grade"]["recalcDeps"] = ["L", fake.ref("Results", "Event")]
     del results["Implement"]["recalcDeps"]
+    fake.tables[schema.SUMMARY.id]["Best"]["formula"] = "None"
+    assert differences(fake) == [
+        "Meets.ResultCount has a different formula from the contract",
+        "Results.Grade should recalculate when Athlete changes",
+        "Results.Implement should recalculate when Event or Division changes",
+        f"{schema.SUMMARY.id}.Best has a different formula from the contract",
+    ]
+    assert fix_hint(differences(fake)) == FIX_HINT
+
+
+def test_a_shown_column_is_a_suggestion():
+    fake = initialised()
+    results = fake.tables["Results"]
     del results["Athlete"]["visibleCol"]
     results["Meet"]["visibleCol"] = fake.ref("Meets", "Location")
     del fake.tables[schema.SUMMARY.id]["Event"]["visibleCol"]
     assert suggestions(fake) == [
-        "Meets.ResultCount has a different formula from the contract",
         "Results.Athlete should show Athletes.Name",
         "Results.Meet should show Meets.Name",
-        "Results.Grade should recalculate when Athlete changes",
-        "Results.Implement should recalculate when Event or Division changes",
         f"{schema.SUMMARY.id}.Event should show Events.Name",
     ]
+
+
+def test_a_display_only_formula_is_a_suggestion(monkeypatch):
+    meets = schema.table("Meets")
+    columns = tuple(
+        dataclasses.replace(c, display_only=True) if c.id == "ResultCount" else c
+        for c in meets.columns
+    )
+    tables = tuple(
+        dataclasses.replace(t, columns=columns) if t.id == "Meets" else t for t in schema.TABLES
+    )
+    monkeypatch.setattr(schema, "TABLES", tables)
+    fake = initialised()
+    fake.tables["Meets"]["ResultCount"]["formula"] = "0"
+    assert suggestions(fake) == ["Meets.ResultCount has a different formula from the contract"]
+
+
+def test_contract_formula_columns_are_not_display_only_yet():
+    columns = [c for t in schema.TABLES for c in t.columns] + list(schema.SUMMARY.columns)
+    assert not any(c.display_only for c in columns)
 
 
 def test_a_wrong_kind_column_still_gets_its_shown_column_suggestion():
@@ -315,16 +347,27 @@ def test_cli_check_lists_every_difference_and_fails(capsys):
 def test_cli_check_lists_suggestions_and_passes(capsys):
     fake = initialised()
     capsys.readouterr()
-    fake.tables["Meets"]["ResultCount"]["formula"] = "0"
-    fake.tables["Results"]["Grade"]["formula"] = "$Athlete.Name"
+    fake.tables["Results"]["Meet"]["visibleCol"] = fake.ref("Meets", "Location")
     assert main(["--check"], ENV, fake.transport) == 0
     assert capsys.readouterr().out == (
         "The document matches the BestYet contract: no differences.\n\n"
         "Suggestions:\n"
-        "  - Meets.ResultCount has a different formula from the contract\n"
-        "  - Results.Grade has a different formula from the contract\n"
+        "  - Results.Meet should show Meets.Name\n"
         "To apply them, run bestyet-init: it shows its plan before changing anything. To keep "
         "a column as it is, list it in BESTYET_KEEP_COLUMNS.\n"
+    )
+
+
+def test_cli_check_fails_on_a_different_formula(capsys):
+    fake = initialised()
+    capsys.readouterr()
+    fake.tables["Meets"]["ResultCount"]["formula"] = "0"
+    assert main(["--check"], ENV, fake.transport) == 1
+    captured = capsys.readouterr()
+    assert captured.out == (
+        "The Grist document does not match the BestYet contract (1 difference):\n"
+        "  - Meets.ResultCount has a different formula from the contract\n"
+        f"{FIX_HINT}\n"
     )
 
 
@@ -332,13 +375,13 @@ def test_cli_check_lists_suggestions_under_differences_and_fails(capsys):
     fake = initialised()
     capsys.readouterr()
     del fake.tables["Results"]["Mark"]
-    fake.tables["Meets"]["ResultCount"]["formula"] = "0"
+    fake.tables["Results"]["Meet"]["visibleCol"] = fake.ref("Meets", "Location")
     env = {**ENV, "BESTYET_KEEP_COLUMNS": "Meets.Nope"}
     assert main(["--check"], env, fake.transport) == 1
     out = capsys.readouterr().out
     assert out.startswith("warning: BESTYET_KEEP_COLUMNS: 'Meets.Nope' is not")
     assert "(1 difference):\n  - Results: column 'Mark' is missing\nTo fix them" in out
-    assert "\n\nSuggestions:\n  - Meets.ResultCount has a different formula" in out
+    assert "\n\nSuggestions:\n  - Results.Meet should show Meets.Name" in out
 
 
 @pytest.mark.parametrize(
@@ -416,15 +459,25 @@ def test_app_says_which_differences_to_fix_in_grist():
 
 def test_app_starts_with_suggestions_and_logs_them(caplog):
     fake = initialised()
-    fake.tables["Meets"]["ResultCount"]["formula"] = "0"
+    fake.tables["Results"]["Meet"]["visibleCol"] = fake.ref("Meets", "Location")
     config = Config.from_env({**ENV, "BESTYET_KEEP_COLUMNS": "Results.Nope"})
     app = create_app(config, transport=fake.transport)
     assert app.test_client().get("/health").status_code == 200
     logged = caplog.text
-    assert "Suggestions:\n  - Meets.ResultCount has a different formula from the contract" in logged
+    assert "Suggestions:\n  - Results.Meet should show Meets.Name" in logged
     assert "To apply them, run bestyet-init" in logged
     assert "BESTYET_KEEP_COLUMNS: 'Results.Nope' is not a BestYet column" in logged
     assert KEY not in logged
+
+
+def test_app_refuses_to_start_on_a_different_formula():
+    fake = initialised()
+    fake.tables["Results"]["IsPB"]["formula"] = "True"
+    with pytest.raises(StartupError) as e:
+        create_app(CONFIG, transport=fake.transport)
+    message = e.value.format_message()
+    assert "Results.IsPB has a different formula from the contract" in message
+    assert message.endswith(FIX_HINT)
 
 
 def test_app_logs_nothing_for_a_kept_column(caplog):

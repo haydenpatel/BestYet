@@ -3,11 +3,14 @@
 Read-only. Used by ``bestyet-init --check`` and by the app at startup, so both judge the same
 things. Findings are plain sentences that name the table, column or page, in two kinds:
 
-- differences, which fail the check (a missing table or column, a wrong type, ...). One that
-  ``bestyet-init`` does not change ends with ``IN_GRIST``;
-- suggestions, which do not: an existing column whose formula, trigger settings or shown
-  column differs from the contract. ``bestyet-init`` changes these (``drifts``), unless the
-  column is listed in ``BESTYET_KEEP_COLUMNS``.
+- differences, which fail the check: anything that would make BestYet show wrong data (a
+  missing table or column, a wrong type, a formula or trigger setting that differs, ...). One
+  that ``bestyet-init`` does not change ends with ``IN_GRIST``;
+- suggestions, which do not: display only (the column a Ref shows, or the formula of a
+  ``display_only`` column).
+
+``bestyet-init`` changes formulas, trigger settings and shown columns (``drifts``). A column
+listed in ``BESTYET_KEEP_COLUMNS`` is left out of both: its values are accepted as they are.
 
 A table or column whose id differs only in case counts as a difference (Grist ids are case
 sensitive in the contract). Tables that are not part of the contract are ignored.
@@ -205,8 +208,11 @@ def _check_column(
         return
     target = columns.get(column.ref_table) if column.ref_table else None
     for d in drifts(column, fields, columns[where], target):
-        if not (d.kind == "formula" and not d.before):  # already a difference: no formula
-            out.suggestions.append(_suggestion(name, d))
+        if d.kind == "formula" and not d.before:  # already a difference: no formula
+            continue
+        # Only what changes the data BestYet shows blocks; the rest is display.
+        display = d.kind == "shows" or column.display_only
+        (out.suggestions if display else out.differences).append(_suggestion(name, d))
 
 
 def find_differences(
