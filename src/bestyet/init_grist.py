@@ -6,10 +6,11 @@ columns, the PB summary table with its page, ``visibleCol`` on Ref columns, and 
 existing contract columns whose formula, trigger settings or shown column differ from the
 contract (except the columns in ``BESTYET_KEEP_COLUMNS``). It never drops, renames or
 retypes, and changes no rows; the one exception is Grist's own empty default table in a
-document this run created (``remove_default_table``). The plan is printed first and applied after confirmation (``--yes`` skips the prompt; without a terminal
-``--yes`` or ``--dry-run`` is required). ``--check`` instead reads the document (GET only),
-reports every difference from the contract (``bestyet.check``) and exits non-zero on any; the
-suggestions it lists (a differing formula, trigger or shown column) do not fail it.
+document this run created (``remove_default_table``). The plan is printed first and applied
+after confirmation (``--yes`` skips the prompt; without a terminal ``--yes`` or ``--dry-run``
+is required). ``--check`` instead reads the document (GET only), reports every difference
+from the contract (``bestyet.check``) and exits non-zero on any; the suggestions it lists (a
+differing formula, trigger or shown column) do not fail it.
 
 Seed rows are opt-in plan steps: ``--seed-events``, ``--seed-implements`` (which adds only the
 events its rows use) and ``--demo-data`` (the last step; refused unless Athletes, Meets and
