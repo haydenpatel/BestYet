@@ -7,7 +7,8 @@
   <title>{% block title %}BestYet{% endblock %}</title>
   {# htmx: no eval, this server only, and nothing of a page is kept, so Back and Forward load it
      again from the server rather than show old results. Error pages are swapped in like any other.
-     A load is given up after 10 s, though a Grist call may wait 15 s: pages only read. #}
+     A load is given up after 10 s, though a Grist call may wait 15 s: loading a page only
+     reads. A form, which writes, waits longer (meet_form.html). #}
   <meta name="htmx-config" content='{
     "allowEval": false,
     "selfRequestsOnly": true,
@@ -47,7 +48,7 @@
     </main>
     <nav class="tabs" aria-label="Main">
       <a id="tab-home" href="{{ url_for('home') }}"{% if request.endpoint == 'home' %} aria-current="page"{% endif %} aria-label="Personal Bests">PBs</a>
-      <a id="tab-meets" href="{{ url_for('meet_list') }}"{% if request.endpoint in ('meet_list', 'meet_detail') %} aria-current="page"{% endif %}>Meets</a>
+      <a id="tab-meets" href="{{ url_for('meet_list') }}"{% if request.endpoint in ('meet_list', 'meet_detail', 'new_meet', 'add_meet', 'edit_meet', 'update_meet') %} aria-current="page"{% endif %}>Meets</a>
     </nav>
   </div>
 </body>

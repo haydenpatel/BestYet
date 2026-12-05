@@ -18,12 +18,13 @@
   }
 
   // A message over the foot of the page, taken away again by an empty text. Its Reload link retries
-  // by loading `path` as a whole page, for use without browser UI.
+  // by loading `path` as a whole page, for use without browser UI; with no path it is hidden.
   function warn(text, path) {
     var notice = document.querySelector("[data-load-failed]");
     notice.querySelector("p").textContent = text;
     var link = notice.querySelector("a");
     if (path) link.href = path;
+    link.hidden = !path;
     showReloading(link, false);
     leaving = null; // a reload still waiting is dropped
     notice.hidden = !text;
@@ -48,10 +49,20 @@
     });
   }
 
+  function sending(detail) {
+    return detail.requestConfig.verb !== "get";
+  }
+
   function failed(event) {
     resetDropdown();
     // _switcher.js hides it on the way to the remembered athlete
     document.querySelector("main").style.visibility = "";
+    // A form keeps what was typed: sending it again is the retry. If it did reach Grist, a new
+    // meet sent again is refused as a duplicate.
+    if (sending(event.detail)) {
+      warn("Could not save. Check the connection and try again.");
+      return;
+    }
     warn(
       "Could not load the page. Check the connection and try again.",
       event.detail.pathInfo.finalRequestPath
@@ -118,14 +129,16 @@
     done();
     warn("");
     request = event.detail.xhr;
+    var saving = sending(event.detail);
     // Loading the page already shown only refreshes it.
-    if (event.detail.pathInfo.finalRequestPath === location.pathname + location.search) return;
+    var path = event.detail.pathInfo.finalRequestPath;
+    if (!saving && path === location.pathname + location.search) return;
     chosen = controlFor(event.detail.elt);
     chosen.classList.add("chosen");
     chosen.parentElement.classList.add("choosing");
     timer = setTimeout(function () {
       root.classList.add("loading");
-      announce("Loading");
+      announce(saving ? "Saving" : "Loading");
     }, SHOW_AFTER);
   });
 

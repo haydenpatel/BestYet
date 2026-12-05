@@ -185,12 +185,14 @@ return min(dated, key=lambda r: r.Date).Meet if dated else tied[0].Meet
    - Two lines per meet: name with the count on the right (under the name, still on the right, when they do not fit side by side), then date and location. Dates as on Personal Bests.
    - Order: by date, future meets included as they are, so at the top. Meets with no date go last. Same date (or none): most recently added first.
    - Count: "5 results", "1 result" or "No results"; left out when the cell is empty or an error.
-   - A missing date or location is left out. A meet with a blank name is hidden. With nothing to show: "No meets yet. Add them in Grist." A row opens the meet.
-   - "New meet": name, date (native date input), location. Prefill location with the last one used.
+   - A missing date or location is left out. A meet with a blank name is hidden. With nothing to show: "No meets yet." A row opens the meet.
+   - "New meet" button above the list, at `/meets/new`: name, date (native date input, today in `TZ`), location (optional, prefilled with that of the most recently added meet that has one). "Add meet" and "Cancel" (back to Meets). After saving, the new meet opens.
 3. **Meet detail**
    - Header with name, date and location, plus edit.
    - Results grouped by athlete, with PB badges and place.
-   - At `/meets/<id>`, with the Meets tab current and a "‹ Meets" link above the name. The name is the heading; date and location go under it as on Meets, and a missing one is left out. An unknown meet, or one with a blank name, is "That page does not exist." (404).
+   - At `/meets/<id>`, with the Meets tab current, a "‹ Meets" link above the name and "Edit" on its right. The name is the heading; date and location go under it as on Meets, and a missing one is left out. An unknown meet, or one with a blank name, is "That page does not exist." (404).
+   - Edit meet at `/meets/<id>/edit`: the same form, filled in, with "Save" and "Cancel" (back to the meet). After saving, the meet opens.
+   - The forms are plain forms, so they work without scripting. With scripting, the button is off while a form is sent, the form's page is replaced in the history by the meet it opens, and a form waits 20 s (longer than Grist's 15 s) before "Could not save. Check the connection and try again." with what was typed kept.
    - A card per athlete (heading in capitals), athletes by name. Rows as on Personal Bests: event (and implement) with the mark on the right, then the place ("1st", "2nd"), left out when empty.
    - One badge: "New PB" when `IsNewPB` is true, otherwise an outlined "PB" when `IsPB` is true.
    - Order within an athlete: events as on Personal Bests, then by implement. A result with no athlete, event or `Value` is hidden. With nothing to show: "No results yet."
@@ -204,7 +206,9 @@ Out of scope for v1: charts, offline queue, multi-user accounts, editing Athlete
 
 - Validate `Mark` before sending. Accept a number such as `2.98` or `13.45`, or `m:ss.ss` such as `2:15.30`. Strip a trailing `m` or `s`. Reject anything else with a clear inline message, because the Grist `Value` formula throws on junk.
 - A mark with more than two decimals should warn but is allowed.
-- Show Grist API errors as readable messages, never as raw tracebacks, and never include headers or keys.
+- Show Grist API errors as readable messages, never as raw tracebacks, and never include headers or keys. A form that Grist could not save is shown again as sent, with the message above it.
+- Meet form: a name and a date are needed ("Enter a name.", "Enter a date."); text is trimmed. A meet with the same name (ignoring case) and date as another is refused: "There is already a meet called “Name” on 18 Apr." with a link to it. The same name on another date is allowed.
+- Forms are only taken from the app's own pages: a request whose `Sec-Fetch-Site` is not `same-origin` or `none` (or, without it, whose `Origin` names another host) is refused (403), as there is no login.
 
 ## Environments and document initialisation
 

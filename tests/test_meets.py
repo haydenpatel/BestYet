@@ -5,7 +5,7 @@ import pytest
 
 from bestyet import dates
 
-EMPTY = "No meets yet. Add them in Grist."
+EMPTY = "No meets yet."
 
 
 @pytest.fixture(autouse=True)

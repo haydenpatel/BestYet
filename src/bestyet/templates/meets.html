@@ -2,6 +2,7 @@
 {% block title %}Meets - BestYet{% endblock %}
 {% block heading %}Meets{% endblock %}
 {% block body %}
+<p class="new"><a class="button" href="{{ url_for('new_meet') }}">New meet</a></p>
 {% if meets %}
 <ul class="card">
   {% for meet in meets %}
@@ -20,6 +21,6 @@
   {% endfor %}
 </ul>
 {% else %}
-<p class="note">No meets yet. Add them in Grist.</p>
+<p class="note">No meets yet.</p>
 {% endif %}
 {% endblock %}

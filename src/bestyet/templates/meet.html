@@ -1,6 +1,11 @@
 {% extends "base.html" %}
 {% block title %}{{ meet.name }} - BestYet{% endblock %}
-{% block back %}<a class="back" href="{{ url_for('meet_list') }}">‹ Meets</a>{% endblock %}
+{% block back %}
+<div class="header-bar">
+  <a class="back" href="{{ url_for('meet_list') }}">‹ Meets</a>
+  <a class="edit" href="{{ url_for('edit_meet', meet_id=meet.id) }}" aria-label="Edit meet">Edit</a>
+</div>
+{% endblock %}
 {% block heading %}{{ meet.name }}{% endblock %}
 {% block subheading %}
 {% set detail = [meet.date and meet.date|day(today), meet.location]|select|join(" · ") %}
