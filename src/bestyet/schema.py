@@ -37,6 +37,9 @@ class Column:
     recalc_deps: tuple[str, ...] | None = None
     visible_col: str | None = None  # Ref columns: id of the target column shown (its name)
     label: str | None = None  # column label the init script sets; None: Grist uses the id
+    # True: a formula the app only displays and that feeds nothing it reads, so a differing
+    # formula is a suggestion, not a difference. False: BestYet relies on what it computes.
+    display_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -217,6 +220,17 @@ SUMMARY = Summary(
 )
 # Grist adds ``count`` (Int) to every summary table; the contract requires it.
 SUMMARY_REQUIRED_COLUMNS = ("count", *(c.id for c in SUMMARY.columns))
+
+
+def _group_column(column_id: str) -> Column:
+    """A summary group-by column: a plain copy of its source column (type and names shown)."""
+    c = next(
+        c for t in TABLES if t.id == SUMMARY.source_table for c in t.columns if c.id == column_id
+    )
+    return Column(c.id, c.type, ref_table=c.ref_table, visible_col=c.visible_col)
+
+
+SUMMARY_GROUP_COLUMNS = tuple(_group_column(g) for g in SUMMARY.group_by)
 
 # Results columns the app may write. Grade and Implement are normally left out of the payload
 # so their trigger formulas fill them in. Division is not listed: a create call that sets

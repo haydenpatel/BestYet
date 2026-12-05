@@ -7,7 +7,7 @@ import httpx
 from flask import Flask, abort, redirect, render_template, request, url_for
 
 from bestyet import dates, errors, marks, meet_form, meets, pbs
-from bestyet.check import FIX_HINT, ContractError, require_contract
+from bestyet.check import ContractError, format_suggestions, keep_warnings, require_contract
 from bestyet.config import Config, ConfigError
 from bestyet.data import Data, Meet, current_data
 from bestyet.grist import REQUEST_TIMEOUT, GristClient, GristError
@@ -27,22 +27,24 @@ def create_app(
 
     With no `config`, it is read from the environment. Unless `verify` is False, the Grist
     document is checked against the schema contract first (read only, the same check as
-    `bestyet-init --check`), and a missing or invalid setting or a mismatch raises
-    `StartupError` with a message naming every problem. `transport` is for tests.
+    `bestyet-init --check`), and a missing or invalid setting or a difference raises
+    `StartupError` with a message naming every problem; suggestions are logged as warnings.
+    `transport` is for tests.
     """
     try:
         config = config or Config.from_env()
     except ConfigError as e:
         raise StartupError(str(e)) from None
+    suggestions: list[str] = []
     if verify:
         # The check may wait as long as the init script; requests later give up sooner.
         with GristClient(
             config.grist_url, config.grist_doc_id, config.grist_api_key, transport=transport
         ) as check:
             try:
-                require_contract(check)
+                suggestions = require_contract(check, config.keep_columns)
             except ContractError as e:
-                raise StartupError(f"{e}\n{FIX_HINT}") from None
+                raise StartupError(str(e)) from None
             except GristError as e:
                 raise StartupError(f"Could not check the Grist document: {e}") from None
     # One client for the app's lifetime; it makes no request until it is used.
@@ -56,6 +58,10 @@ def create_app(
 
     app = Flask(__name__)
     app.config["BESTYET"] = config
+    for warning in keep_warnings(config.keep_columns):
+        app.logger.warning(warning)
+    if suggestions:  # they do not stop the app
+        app.logger.warning(format_suggestions(suggestions))
     app.extensions["bestyet_data"] = Data(client)
     errors.register(app, config)
     app.add_template_filter(marks.format_value, "mark")
