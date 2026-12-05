@@ -6,8 +6,11 @@ things. Findings are plain sentences that name the table, column or page, in two
 - differences, which fail the check: anything that would make BestYet show wrong data (a
   missing table or column, a wrong type, a formula or trigger setting that differs, ...). One
   that ``bestyet-init`` does not change ends with ``IN_GRIST``;
-- suggestions, which do not: display only (the column a Ref shows, or the formula of a
-  ``display_only`` column).
+- suggestions, which do not: display only (the column a Ref shows, or a ``display_only``
+  column that is missing or has another formula). The ones about the meet label read as
+  ``MEET_LABEL_SUGGESTION``, listed once.
+
+The Meets.Label formula is built from the ``BESTYET_LABEL_KEY_END`` setting (``label_key_end``).
 
 ``bestyet-init`` changes formulas, trigger settings and shown columns (``drifts``). A column
 listed in ``BESTYET_KEEP_COLUMNS`` is left out of both: its values are accepted as they are.
@@ -18,6 +21,7 @@ sensitive in the contract). Tables that are not part of the contract are ignored
 
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
+from datetime import date
 
 from bestyet import schema
 from bestyet.grist import GristClient
@@ -32,10 +36,25 @@ SUGGESTION_HINT = (
 )
 
 
+MEET_LABEL_SUGGESTION = "Grist's meet picker can't tell same-named meets apart"
+MEET_LABEL_TIP = "Tip: to tell same-named meets apart in Grist, run bestyet-init."  # the app's
+# Suggestions that read as MEET_LABEL_SUGGESTION: Meets.Label missing, Results.Meet not showing it.
+_TIPS = {
+    ("Meets.Label", "missing"): MEET_LABEL_SUGGESTION,
+    ("Results.Meet", "shows"): MEET_LABEL_SUGGESTION,
+}
+
+
 @dataclass
 class Findings:
     differences: list[str] = field(default_factory=list)  # fail the check
     suggestions: list[str] = field(default_factory=list)  # do not
+
+    def suggest(self, name: str, kind: str, text: str) -> None:
+        """Add a suggestion about column `name` (`kind`: "missing" or a Drift kind), once."""
+        text = _TIPS.get((name, kind), text)
+        if text not in self.suggestions:
+            self.suggestions.append(text)
 
 
 class ContractError(Exception):
@@ -211,8 +230,10 @@ def _check_column(
         if d.kind == "formula" and not d.before:  # already a difference: no formula
             continue
         # Only what changes the data BestYet shows blocks; the rest is display.
-        display = d.kind == "shows" or column.display_only
-        (out.suggestions if display else out.differences).append(_suggestion(name, d))
+        if d.kind == "shows" or column.display_only:
+            out.suggest(name, d.kind, _suggestion(name, d))
+        else:
+            out.differences.append(_suggestion(name, d))
 
 
 def find_differences(
@@ -220,10 +241,12 @@ def find_differences(
     columns: Mapping[str, Mapping[str, Mapping]],
     pages: Collection[str],
     keep: Collection[str] = (),
+    label_key_end: date = schema.DEFAULT_LABEL_KEY_END,
 ) -> Findings:
     """Pure comparison. `tables` is Grist's table list, `columns` maps table id to
-    {column id: fields} for the tables in the document, `pages` are non-raw page names and
-    `keep` the "Table.Column" names whose formula, trigger and shown column are left alone."""
+    {column id: fields} for the tables in the document, `pages` are non-raw page names,
+    `keep` the "Table.Column" names whose formula, trigger and shown column are left alone and
+    `label_key_end` the end date of the Meets.Label key."""
     out = Findings()
     ids = {t["id"]: t for t in tables}
     s = schema.SUMMARY
@@ -239,7 +262,8 @@ def find_differences(
             out.differences.append(f"table {wanted!r} is missing{manual}")
         return columns.get(exact) if exact else None
 
-    def missing_column(where: str, wanted: str, cols: Mapping[str, Mapping]) -> bool:
+    def missing_column(where: str, column: schema.Column, cols: Mapping[str, Mapping]) -> bool:
+        wanted = column.id
         exact, other = _find(cols, wanted)
         if exact:
             return False
@@ -247,16 +271,18 @@ def find_differences(
             out.differences.append(
                 f"{where}: column {other!r} exists, contract says {wanted!r}{IN_GRIST}"
             )
+        elif column.display_only:  # BestYet does not read it
+            out.suggest(f"{where}.{wanted}", "missing", f"{where}: column {wanted!r} is missing")
         else:
             out.differences.append(f"{where}: column {wanted!r} is missing")
         return True
 
-    for table in schema.TABLES:
+    for table in schema.contract_tables(label_key_end):
         cols = table_cols(table.id)
         if cols is None:
             continue
         for column in table.columns:
-            if not missing_column(table.id, column.id, cols):
+            if not missing_column(table.id, column, cols):
                 _check_column(table.id, column, columns, keep, out)
 
     cols = table_cols(s.id)
@@ -273,7 +299,7 @@ def find_differences(
             *s.columns,
         )
         for column in summary_columns:
-            if not missing_column(s.id, column.id, cols):
+            if not missing_column(s.id, column, cols):
                 _check_column(s.id, column, columns, keep, out)
     if not page:
         out.differences.append(f"page {s.page!r} is missing")
@@ -292,7 +318,11 @@ def page_names(client: GristClient) -> list[str]:
     return [f["name"] for f in views if f.get("type") != "raw_data" and f.get("name") is not None]
 
 
-def check_document(client: GristClient, keep: Collection[str] = ()) -> Findings:
+def check_document(
+    client: GristClient,
+    keep: Collection[str] = (),
+    label_key_end: date = schema.DEFAULT_LABEL_KEY_END,
+) -> Findings:
     """Read the document (GET only) and compare it with the contract."""
     tables = client.tables()
     wanted = {t.id.lower() for t in schema.TABLES} | {schema.SUMMARY.id.lower()}
@@ -301,12 +331,16 @@ def check_document(client: GristClient, keep: Collection[str] = ()) -> Findings:
         for t in tables
         if t["id"].lower() in wanted
     }
-    return find_differences(tables, columns, page_names(client), keep)
+    return find_differences(tables, columns, page_names(client), keep, label_key_end)
 
 
-def require_contract(client: GristClient, keep: Collection[str] = ()) -> list[str]:
+def require_contract(
+    client: GristClient,
+    keep: Collection[str] = (),
+    label_key_end: date = schema.DEFAULT_LABEL_KEY_END,
+) -> list[str]:
     """Raise ContractError unless the document matches the contract; return the suggestions."""
-    findings = check_document(client, keep)
+    findings = check_document(client, keep, label_key_end)
     if findings.differences:
         raise ContractError(findings.differences)
     return findings.suggestions

@@ -1,4 +1,5 @@
 import dataclasses
+from datetime import date
 
 import httpx
 import pytest
@@ -8,6 +9,8 @@ from init_helpers import ENV, run, source_files
 from bestyet import StartupError, create_app, schema
 from bestyet.check import (
     FIX_HINT,
+    MEET_LABEL_SUGGESTION,
+    MEET_LABEL_TIP,
     ContractError,
     check_document,
     fix_hint,
@@ -31,9 +34,9 @@ def initialised():
     return fake
 
 
-def findings(fake, keep=()):
+def findings(fake, keep=(), end=schema.DEFAULT_LABEL_KEY_END):
     with GristClient(BASE, DOC, CONFIG.grist_api_key, transport=fake.transport) as client:
-        return check_document(client, keep)
+        return check_document(client, keep, end)
 
 
 def differences(fake):
@@ -226,11 +229,11 @@ def test_a_shown_column_is_a_suggestion():
     fake = initialised()
     results = fake.tables["Results"]
     del results["Athlete"]["visibleCol"]
-    results["Meet"]["visibleCol"] = fake.ref("Meets", "Location")
+    results["Event"]["visibleCol"] = fake.ref("Events", "Kind")
     del fake.tables[schema.SUMMARY.id]["Event"]["visibleCol"]
     assert suggestions(fake) == [
         "Results.Athlete should show Athletes.Name",
-        "Results.Meet should show Meets.Name",
+        "Results.Event should show Events.Name",
         f"{schema.SUMMARY.id}.Event should show Events.Name",
     ]
 
@@ -250,9 +253,66 @@ def test_a_display_only_formula_is_a_suggestion(monkeypatch):
     assert suggestions(fake) == ["Meets.ResultCount has a different formula from the contract"]
 
 
-def test_contract_formula_columns_are_not_display_only_yet():
-    columns = [c for t in schema.TABLES for c in t.columns] + list(schema.SUMMARY.columns)
-    assert not any(c.display_only for c in columns)
+def test_only_the_meet_label_is_display_only():
+    columns = [(t.id, c) for t in schema.TABLES for c in t.columns]
+    columns += [(schema.SUMMARY.id, c) for c in schema.SUMMARY.columns]
+    assert [f"{t}.{c.id}" for t, c in columns if c.display_only] == ["Meets.Label"]
+
+
+def old_document():
+    """A document set up before the meet label: no Meets.Label, the picker shows Meets.Name."""
+    fake = initialised()
+    del fake.tables["Meets"]["Label"]
+    fake.tables["Results"]["Meet"]["visibleCol"] = fake.ref("Meets", "Name")
+    return fake
+
+
+def test_an_older_document_passes_with_the_meet_label_tip_once():
+    assert suggestions(old_document()) == [MEET_LABEL_SUGGESTION]
+
+
+def test_a_missing_meet_label_is_the_tip():
+    fake = initialised()
+    del fake.tables["Meets"]["Label"]
+    assert suggestions(fake) == [MEET_LABEL_SUGGESTION]
+
+
+@pytest.mark.parametrize("shown", ["Name", "Location", None])
+def test_a_meet_picker_not_showing_the_label_is_the_tip(shown):
+    fake = initialised()
+    meet = fake.tables["Results"]["Meet"]
+    meet["visibleCol"] = fake.ref("Meets", shown) if shown else 0
+    assert suggestions(fake) == [MEET_LABEL_SUGGESTION]
+
+
+def test_a_different_meet_label_formula_is_a_suggestion():
+    fake = initialised()
+    fake.tables["Meets"]["Label"]["formula"] = "$Name"
+    assert suggestions(fake) == ["Meets.Label has a different formula from the contract"]
+
+
+def test_the_label_formula_follows_the_key_end_setting():
+    end = date(2150, 1, 1)
+    fake = initialised()
+    assert findings(fake, end=end).suggestions == [
+        "Meets.Label has a different formula from the contract"
+    ]
+    fake.tables["Meets"]["Label"]["formula"] = schema.label_formula(end)
+    assert findings(fake, end=end) == findings(initialised())
+
+
+def test_a_kept_meet_picker_gets_no_tip():
+    fake = initialised()
+    fake.tables["Results"]["Meet"]["visibleCol"] = fake.ref("Meets", "Name")
+    assert findings(fake, keep=["Results.Meet"]) == findings(initialised())
+
+
+def test_a_meet_label_differing_in_case_is_a_difference():
+    fake = initialised()
+    fake.tables["Meets"]["label"] = fake.tables["Meets"].pop("Label")
+    assert "Meets: column 'label' exists, contract says 'Label' (fix in Grist)" in (
+        findings(fake).differences
+    )
 
 
 def test_a_wrong_kind_column_still_gets_its_shown_column_suggestion():
@@ -270,9 +330,11 @@ def test_a_wrong_kind_column_still_gets_its_shown_column_suggestion():
 def test_kept_columns_are_not_suggested():
     fake = initialised()
     fake.tables["Meets"]["ResultCount"]["formula"] = "0"
-    fake.tables["Results"]["Meet"]["visibleCol"] = fake.ref("Meets", "Location")
-    assert suggestions(fake, keep=["Meets.ResultCount"]) == ["Results.Meet should show Meets.Name"]
-    assert suggestions(fake, keep=["Meets.ResultCount", "Results.Meet"]) == []
+    fake.tables["Results"]["Event"]["visibleCol"] = fake.ref("Events", "Kind")
+    assert suggestions(fake, keep=["Meets.ResultCount"]) == [
+        "Results.Event should show Events.Name"
+    ]
+    assert suggestions(fake, keep=["Meets.ResultCount", "Results.Event"]) == []
 
 
 def test_a_kept_column_with_no_formula_is_fixed_in_grist():
@@ -348,12 +410,12 @@ def test_cli_check_lists_every_difference_and_fails(capsys):
 def test_cli_check_lists_suggestions_and_passes(capsys):
     fake = initialised()
     capsys.readouterr()
-    fake.tables["Results"]["Meet"]["visibleCol"] = fake.ref("Meets", "Location")
+    fake.tables["Results"]["Event"]["visibleCol"] = fake.ref("Events", "Kind")
     assert main(["--check"], ENV, fake.transport) == 0
     assert capsys.readouterr().out == (
         "The document matches the BestYet contract: no differences.\n\n"
         "Suggestions:\n"
-        "  - Results.Meet should show Meets.Name\n"
+        "  - Results.Event should show Events.Name\n"
         "To apply them, run bestyet-init: it shows its plan before changing anything. To keep "
         "a column as it is, list it in BESTYET_KEEP_COLUMNS.\n"
     )
@@ -376,13 +438,13 @@ def test_cli_check_lists_suggestions_under_differences_and_fails(capsys):
     fake = initialised()
     capsys.readouterr()
     del fake.tables["Results"]["Mark"]
-    fake.tables["Results"]["Meet"]["visibleCol"] = fake.ref("Meets", "Location")
+    fake.tables["Results"]["Event"]["visibleCol"] = fake.ref("Events", "Kind")
     env = {**ENV, "BESTYET_KEEP_COLUMNS": "Meets.Nope"}
     assert main(["--check"], env, fake.transport) == 1
     out = capsys.readouterr().out
     assert out.startswith("warning: BESTYET_KEEP_COLUMNS: 'Meets.Nope' is not")
     assert "(1 difference):\n  - Results: column 'Mark' is missing\nTo fix them" in out
-    assert "\n\nSuggestions:\n  - Results.Meet should show Meets.Name" in out
+    assert "\n\nSuggestions:\n  - Results.Event should show Events.Name" in out
 
 
 @pytest.mark.parametrize(
@@ -432,7 +494,7 @@ def test_the_check_waits_15_s_a_call_and_requests_5_s(monkeypatch):
     waits = []
     monkeypatch.setattr(
         "bestyet.require_contract",
-        lambda client, keep=(): waits.append(client._http.timeout) or [],
+        lambda client, *_: waits.append(client._http.timeout) or [],
     )
     app = create_app(CONFIG, transport=initialised().transport)
     assert waits == [httpx.Timeout(15.0)]
@@ -471,15 +533,46 @@ def test_app_says_which_differences_to_fix_in_grist():
 
 def test_app_starts_with_suggestions_and_logs_them(caplog):
     fake = initialised()
-    fake.tables["Results"]["Meet"]["visibleCol"] = fake.ref("Meets", "Location")
+    fake.tables["Results"]["Event"]["visibleCol"] = fake.ref("Events", "Kind")
     config = Config.from_env({**ENV, "BESTYET_KEEP_COLUMNS": "Results.Nope"})
     app = create_app(config, transport=fake.transport)
     assert app.test_client().get("/health").status_code == 200
     logged = caplog.text
-    assert "Suggestions:\n  - Results.Meet should show Meets.Name" in logged
+    assert "Suggestions:\n  - Results.Event should show Events.Name" in logged
     assert "To apply them, run bestyet-init" in logged
     assert "BESTYET_KEEP_COLUMNS: 'Results.Nope' is not a BestYet column" in logged
     assert KEY not in logged
+
+
+def test_cli_check_on_an_older_document_shows_the_tip_and_passes(capsys):
+    fake = old_document()
+    capsys.readouterr()
+    assert main(["--check"], ENV, fake.transport) == 0
+    assert f"Suggestions:\n  - {MEET_LABEL_SUGGESTION}\n" in capsys.readouterr().out
+
+
+def test_app_starts_on_an_older_document_and_shows_the_tip(caplog):
+    fake = old_document()
+    fake.writes.clear()
+    app = create_app(CONFIG, transport=fake.transport)
+    assert f"Suggestions:\n  - {MEET_LABEL_SUGGESTION}" in caplog.text
+    page = app.test_client().get("/meets")
+    assert page.status_code == 200
+    assert f'<p class="note tip">{MEET_LABEL_TIP}</p>' in page.text
+    assert fake.writes == []
+
+
+def test_app_checks_the_label_formula_built_from_the_setting(caplog):
+    config = Config.from_env({**ENV, "BESTYET_LABEL_KEY_END": "2150-01-01"})
+    create_app(config, transport=initialised().transport)
+    assert "Meets.Label has a different formula from the contract" in caplog.text
+
+
+def test_the_meets_screen_has_no_tip_for_other_suggestions():
+    fake = initialised()
+    fake.tables["Results"]["Event"]["visibleCol"] = fake.ref("Events", "Kind")
+    page = create_app(CONFIG, transport=fake.transport).test_client().get("/meets")
+    assert page.status_code == 200 and MEET_LABEL_TIP not in page.text
 
 
 def test_app_refuses_to_start_on_a_different_formula():

@@ -406,7 +406,7 @@ def test_the_plan_shows_each_change_with_before_and_after(capsys):
         "    - Meets.ResultCount: change the formula\n"
         f"        now: {OLD_RESULT_COUNT}\n"
         f"        new: {schema.RESULT_COUNT_FORMULA}\n"
-        "    - Results.Meet: show Meets.Name (now Meets.Location)\n"
+        "    - Results.Event: show Events.Name (now Events.Kind)\n"
         "    - Results.Implement: recalculate when Event or Division changes "
         "(now when Event changes)\n"
     ) in out
@@ -439,7 +439,7 @@ def test_a_failed_change_is_reported_without_before_and_after(capsys):
         "  Changes to existing columns\n    - Change the formula of Meets.ResultCount (failed"
         in err
     )
-    assert "    - Change Results.Meet to show Meets.Name\n" in err
+    assert "    - Change Results.Event to show Events.Name\n" in err
     assert "now:" not in err
 
 
@@ -453,7 +453,7 @@ def test_a_blank_formula_shows_as_none(capsys):
 def test_behind_the_scenes_additions_are_not_hidden_by_changes(capsys):
     tables = drifted_tables()
     del tables["Results"]["IsNewPB"]
-    del tables["Results"]["Event"]["visibleCol"]
+    del tables["Results"]["Athlete"]["visibleCol"]
     assert run(full_fake(tables)) == 0
     out = capsys.readouterr().out
     assert "  Other\n    - Update the existing tables (calculated columns, names in Ref" in out
