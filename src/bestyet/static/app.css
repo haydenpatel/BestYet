@@ -217,6 +217,7 @@ header .meet-detail { margin: -8px 0 12px; }
 .delete summary { display: flex; list-style: none; cursor: pointer; }
 .delete summary::-webkit-details-marker { display: none; }
 .delete p { margin: 16px 0; font-weight: 600; }
+.delete button { scroll-margin-bottom: calc(72px + env(safe-area-inset-bottom)); } /* the tabs */
 
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 

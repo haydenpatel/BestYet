@@ -182,6 +182,16 @@
     }
   });
 
+  // An opened "Delete result" (result_form.html) brings its button into view, clear of the tabs.
+  document.addEventListener(
+    "toggle",
+    function (event) {
+      if (!event.target.matches || !event.target.matches(".delete[open]")) return;
+      event.target.querySelector("button").scrollIntoView({ block: "nearest" });
+    },
+    true
+  );
+
   // Back from another site can restore the page as it was left.
   window.addEventListener("pageshow", function (event) {
     if (!event.persisted) return;

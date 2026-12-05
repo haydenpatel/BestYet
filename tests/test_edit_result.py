@@ -250,6 +250,14 @@ def test_a_failed_delete_says_so_and_keeps_the_result(fake, web):
     assert "Grist reported a server error (HTTP 500)." in response.text
     assert "<h1>Edit result</h1>" in response.text
     assert any(r["id"] == 2 for r in fake.rows["Results"])
+    assert response.headers["HX-Replace-Url"] == "/results/2/edit"
+
+
+def test_the_delete_address_opens_the_edit_page(fake, web):
+    response = web.get("/results/2/delete")
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/results/2/edit"
+    assert fake.writes == []
 
 
 @pytest.mark.parametrize("path", ["/results/2/edit", "/results/2/delete"])

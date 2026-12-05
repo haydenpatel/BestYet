@@ -290,8 +290,19 @@ def create_app(
             results = data.results()
             if any(r.id == result_id for r in results):
                 form = result_form.ResultForm.of(find_result(result_id, results))
-                return result_page(result_id, form, 502, errors.grist_message(e, config), results)
+                page, status = result_page(
+                    result_id, form, 502, errors.grist_message(e, config), results
+                )
+                # htmx shows the edit page's address, which loads, not this one's
+                edit = url_for("edit_result", result_id=result_id)
+                return page, status, {"HX-Replace-Url": edit}
         return after_result(meet_id, athlete_id, deleted=1)
+
+    @app.get("/results/<int:result_id>/delete")
+    def delete_address(result_id: int):
+        """The delete form's own address, from a failed delete sent without scripting: the edit
+        page."""
+        return redirect(url_for("edit_result", result_id=result_id), 303)
 
     @app.get("/health")
     def health():
