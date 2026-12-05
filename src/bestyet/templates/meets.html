@@ -5,7 +5,7 @@
 {% if meets %}
 <ul class="card">
   {% for meet in meets %}
-  <li>
+  <li><a class="row-link" href="{{ url_for('meet_detail', meet_id=meet.id) }}">
     <div class="meet-line">
       <span class="meet-name">{{ meet.name }}</span>
       {# Grist's count; none is shown for an empty or error cell. #}
@@ -16,7 +16,7 @@
     </div>
     {% set detail = [meet.date and meet.date|day(today), meet.location]|select|join(" · ") %}
     {% if detail %}<div class="meet-detail">{{ detail }}</div>{% endif %}
-  </li>
+  </a></li>
   {% endfor %}
 </ul>
 {% else %}
