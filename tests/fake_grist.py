@@ -162,6 +162,10 @@ class FakeGrist:
                 ]
                 return httpx.Response(200, json={"columns": cols})
             if method == "PATCH":
+                if len({frozenset(c["fields"]) for c in body["columns"]}) > 1:  # as Grist does
+                    return httpx.Response(
+                        400, json={"error": "PATCH requires all records to have same fields"}
+                    )
                 for c in body["columns"]:
                     table[c["id"]] = {**table[c["id"]], **c["fields"]}
                 return httpx.Response(200)

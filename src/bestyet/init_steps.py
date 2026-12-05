@@ -163,8 +163,12 @@ class ChangeColumns(Step):
                 fields.setdefault(ch.column.id, {})["formula"] = ch.column.formula
             elif ch.kind == "recalc":
                 fields.setdefault(ch.column.id, {}).update(_recalc_fields(ch.column, refs))
-        if fields:
-            client.update_columns(self.table, [{"id": i, "fields": f} for i, f in fields.items()])
+        # Grist wants the same fields on every column of one update: one update per field set.
+        groups: dict[tuple[str, ...], list[dict]] = {}
+        for i, f in fields.items():
+            groups.setdefault(tuple(sorted(f)), []).append({"id": i, "fields": f})
+        for updates in groups.values():
+            client.update_columns(self.table, updates)
         _show(
             client,
             self.table,

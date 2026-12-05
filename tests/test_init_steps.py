@@ -24,7 +24,7 @@ from init_helpers import (
 from bestyet import dates, marks, schema
 from bestyet.check import Findings, check_document
 from bestyet.config import Config
-from bestyet.grist import GristClient
+from bestyet.grist import GristClient, GristError
 from bestyet.init_plan import implement_event_names
 from bestyet.init_steps import AddColumns, CreateTable
 
@@ -597,3 +597,30 @@ def test_kept_columns_are_left_as_they_are(capsys):
     )
     assert "visibleCol" not in fake.tables["Results"]["Athlete"]
     assert fake.tables["Results"]["Meet"]["visibleCol"] == fake.refs[("Meets", "Name")]
+
+
+def test_a_formula_and_a_trigger_change_in_one_table_both_apply():
+    tables = full_tables()
+    results = tables["Results"]
+    results["Grade"]["formula"] = "$Athlete.Name"
+    results["Implement"]["recalcDeps"] = ["L", results["Event"]["colRef"]]
+    results["Division"]["formula"] = "$Athlete.Grade"
+    results["Division"]["recalcDeps"] = None
+    fake = full_fake(tables)
+    assert run(fake) == 0
+    assert _matches(fake)
+    patches = [
+        w for w in fake.writes if w == ("PATCH", "/api/docs/DOC_ID_HERE/tables/Results/columns")
+    ]
+    assert len(patches) == 3  # formula; recalc; formula and recalc
+
+
+def test_the_fake_refuses_mixed_fields_in_one_column_update():
+    fake = full_fake()
+    key = Config.from_env(ENV).grist_api_key
+    mixed = [
+        {"id": "Grade", "fields": {"formula": "x"}},
+        {"id": "Mark", "fields": {"type": "Text"}},
+    ]
+    with GristClient(BASE, DOC, key, transport=fake.transport) as c, pytest.raises(GristError):
+        c.update_columns("Results", mixed)
