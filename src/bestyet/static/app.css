@@ -173,7 +173,7 @@ header .meet-detail { margin: -8px 0 12px; }
 .field label { font-weight: 600; }
 .optional { color: var(--muted); font-weight: 400; }
 
-.field input {
+.field input, .field select {
   width: 100%;
   min-height: var(--tap);
   padding: 8px 12px;
@@ -186,7 +186,9 @@ header .meet-detail { margin: -8px 0 12px; }
 
 /* An empty date input on iOS has no height of its own. */
 .field input[type="date"] { display: block; -webkit-appearance: none; appearance: none; }
-.field input[aria-invalid="true"] { border-color: var(--accent); }
+.field input[aria-invalid="true"], .field select[aria-invalid="true"] {
+  border-color: var(--accent);
+}
 .field-error, .problem { margin: 0; color: var(--error); font-weight: 600; }
 .problem {
   margin: 0 0 16px;
@@ -195,6 +197,81 @@ header .meet-detail { margin: -8px 0 12px; }
   border-radius: 12px;
 }
 .problem a { color: inherit; }
+
+/* Add result: a bar over the tabs, and the panel it opens above it, over the results. The panel
+   scrolls within itself when it is taller than the room above the bar. Mark and place share a
+   row while both fit; with large text the place goes under the mark. */
+.add-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: var(--tap);
+  padding: 0 var(--gutter-right) 0 var(--gutter-left);
+  border-top: 1px solid var(--outline);
+  background: var(--surface);
+  color: var(--tab-active);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.add-sign { display: inline-block; font-size: 1.375rem; line-height: 1; transition: transform 0.2s; }
+.add-bar[aria-expanded="true"] .add-sign { transform: rotate(45deg); }
+
+.panel {
+  max-height: calc(100vh - 140px);
+  max-height: calc(100dvh - 140px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 var(--gutter-right) 16px var(--gutter-left);
+  border-top: 1px solid var(--outline);
+  border-radius: 16px 16px 0 0;
+  background: var(--bg);
+  box-shadow: 0 -8px 24px rgb(0 0 0 / 0.2);
+}
+
+.panel > * { max-width: 40rem; margin-right: auto; margin-left: auto; }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.panel-head h2 { margin: 0; font-size: 1.125rem; }
+
+.close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--tap);
+  min-height: var(--tap);
+  margin-right: -12px;
+  color: var(--text);
+  font-size: 1.75rem;
+  line-height: 1;
+  text-decoration: none;
+}
+
+.panel .switcher { margin-bottom: 16px; }
+.panel .problem { margin-bottom: 16px; }
+.panel .problem[hidden] { display: none; }
+.field-row { display: flex; flex-wrap: wrap; gap: 16px; }
+.field-row .mark { flex: 2 1 10rem; }
+.field-row .place { flex: 1 1 7rem; }
+.hint { margin: 0; color: var(--muted); font-size: 0.9375rem; }
+.added { margin: 0 0 16px; font-weight: 600; }
+
+/* Opened from the bar (app.js): it slides up. */
+.panel.opening { animation: slide-up 0.2s ease-out; }
+
+@keyframes slide-up { from { transform: translateY(100%); } }
+
+/* A result just added: lit up, then fading. */
+.card li.just-added { animation: lit 2.5s ease-out; }
+
+@keyframes lit { from { background: var(--badge-bg); color: var(--badge-text); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .panel.opening, .card li.just-added { animation: none; }
+  .add-sign { transition: none; }
+  /* Without the fade, it stays marked. */
+  .card li.just-added { box-shadow: inset 4px 0 0 var(--accent); }
+}
 
 .actions { display: flex; flex-wrap: wrap; gap: 12px; }
 .actions .button { flex: 1 1 8rem; font: inherit; font-weight: 600; cursor: pointer; }
@@ -267,9 +344,10 @@ header .meet-detail { margin: -8px 0 12px; }
   pointer-events: none;
 }
 
+/* The tabs and any bar of the page's own, kept at the bottom of the screen. */
+.foot { position: sticky; bottom: 0; z-index: 1; }
+
 .tabs {
-  position: sticky;
-  bottom: 0;
   display: flex;
   padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   border-top: 1px solid var(--outline);

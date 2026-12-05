@@ -1,5 +1,6 @@
 {% extends "base.html" %}
-{% block title %}{{ meet.name }} - BestYet{% endblock %}
+{% from "_chips.html" import athlete_chips %}
+{% block title %}{% if adding %}Add result - {% endif %}{{ meet.name }} - BestYet{% endblock %}
 {# Up to Meets: app.js goes back when Meets is the page behind, else it replaces this one. The
    space stays inside the span: the link is a flex box, which drops spaces between its items. #}
 {% block back %}
@@ -19,7 +20,8 @@
 <ul class="card">
   {% for row in rows %}
   {% set r = row.result %}
-  <li>
+  {# A result just added is highlighted for a moment. #}
+  <li{% if added and r.id == added.id %} class="just-added"{% endif %}>
     <div class="pb-line">
       <span class="pb-event">{{ r.event }}{% if r.implement %} · {{ r.implement }}{% endif %}</span>
       <span class="pb-result">
@@ -36,3 +38,4 @@
 <p class="note">No results yet.</p>
 {% endfor %}
 {% endblock %}
+{% block foot %}{% include "_add_result.html" %}{% endblock %}

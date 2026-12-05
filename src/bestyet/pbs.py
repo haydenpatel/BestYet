@@ -34,6 +34,13 @@ def event_order(name: str, event_id: int | None):
     return (0, int(number[0])) if number else (1, 0), name, event_id or 0
 
 
+def category_order(choices: Sequence[str]):
+    """A sort key for category names: as the `Events.Category` choices (in Grist's order), then
+    any other category by name, then Other."""
+    order = {name: i for i, name in enumerate(choices)}
+    return lambda name: (name == OTHER, order.get(name, len(order)), name.casefold())
+
+
 def _row_order(row: PbRow):
     newest = -(row.pb.best_date or date.min).toordinal()  # an undated best goes last
     return event_order(row.pb.event, row.pb.event_id), newest, row.pb.implement or ""
@@ -60,11 +67,7 @@ def by_category(
         category = (event and event.category) or OTHER
         row = PbRow(pb, event and event.kind, (pb.event_id, pb.implement_key) in new)
         groups.setdefault(category, []).append(row)
-    order = {name: i for i, name in enumerate(choices)}
-
-    def category_order(name: str):
-        return (name == OTHER, order.get(name, len(order)), name.casefold())
-
     return {
-        name: sorted(groups[name], key=_row_order) for name in sorted(groups, key=category_order)
+        name: sorted(groups[name], key=_row_order)
+        for name in sorted(groups, key=category_order(choices))
     }

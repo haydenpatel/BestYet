@@ -41,6 +41,13 @@ VALID = [
     (" 2:15.30 ", "2:15.30", 135.3),
     ("02:15.30", "2:15.30", 135.3),
     ("0.01", "0.01", 0.01),
+    # m.ss.ss, for a keypad with no colon: stored as m:ss.ss
+    ("2.15.30", "2:15.30", 135.3),
+    ("2,15,30", "2:15.30", 135.3),
+    ("2.15,3", "2:15.3", 135.3),
+    ("02.05.00", "2:05.00", 125.0),
+    ("0.59.99", "0:59.99", 59.99),
+    ("10.05.5", "10:05.5", 605.5),
 ]
 
 
@@ -67,7 +74,18 @@ INVALID = [
     ("m", marks.MSG_INVALID),
     ("-2.98", marks.MSG_INVALID),
     ("+2.98", marks.MSG_INVALID),
-    ("1.2.3", marks.MSG_INVALID),
+    ("1.2.3", marks.MSG_INVALID),  # m.ss.ss needs two digits of seconds
+    ("2.5.30", marks.MSG_INVALID),
+    ("2.150.30", marks.MSG_INVALID),
+    ("2.15.30.5", marks.MSG_INVALID),  # three separators
+    ("2.15.", marks.MSG_INVALID),
+    ("2..15", marks.MSG_INVALID),
+    ("2:15.30.5", marks.MSG_INVALID),
+    ("2.75.00", marks.MSG_SECONDS),
+    ("0.00.00", marks.MSG_ZERO),
+    ("2.15.30s", marks.MSG_UNIT),
+    ("2.15.30 m", marks.MSG_UNIT),
+    ("2.15.3000000", marks.MSG_PRECISION),
     ("1:2:3", marks.MSG_INVALID),
     ("2:", marks.MSG_INVALID),
     (":30", marks.MSG_INVALID),
