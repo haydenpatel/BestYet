@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{# New meet, or Edit meet when meet_id is set. Sent as a plain form, so it works without
+   scripting. htmx sends it as the page's other loads, with time for Grist's own 15 s to run out
+   first; the button is off while it is sent, and the form's own page is replaced in the history
+   by the meet it opens. #}
+{% set editing = meet_id is not none %}
+{% set title = "Edit meet" if editing else "New meet" %}
+{% block title %}{{ title }} - BestYet{% endblock %}
+{% block heading %}{{ title }}{% endblock %}
+{% block body %}
+{% set errors = form.errors %}
+{% if problem %}<p class="problem" role="alert">{{ problem }}</p>{% endif %}
+{% if form.duplicate %}
+<p class="problem" role="alert">There is already a meet called “{{ form.duplicate.name }}” on {{ form.duplicate.date|day(today) }}. <a href="{{ url_for('meet_detail', meet_id=form.duplicate.id) }}">Open it</a></p>
+{% endif %}
+<form class="form" method="post"
+      action="{{ url_for('update_meet', meet_id=meet_id) if editing else url_for('add_meet') }}"
+      hx-replace-url="true" hx-disabled-elt="find button" hx-request='{"timeout": 20000}'>
+  <div class="field">
+    <label for="name">Name</label>
+    <input id="name" name="name" value="{{ form.name }}" required autocomplete="off" autocapitalize="words"
+      {%- if errors.name or form.duplicate %} aria-invalid="true" autofocus{% endif %}
+      {%- if errors.name %} aria-describedby="name-error"{% endif %}>
+    {% if errors.name %}<p class="field-error" id="name-error">{{ errors.name }}</p>{% endif %}
+  </div>
+  <div class="field">
+    <label for="date">Date</label>
+    <input id="date" name="date" type="date" value="{{ form.date }}" required
+      {%- if errors.date %} aria-invalid="true" aria-describedby="date-error"{% if not errors.name %} autofocus{% endif %}{% endif %}
+      {%- if form.duplicate %} aria-invalid="true"{% endif %}>
+    {% if errors.date %}<p class="field-error" id="date-error">{{ errors.date }}</p>{% endif %}
+  </div>
+  <div class="field">
+    <label for="location">Location <span class="optional">(optional)</span></label>
+    <input id="location" name="location" value="{{ form.location }}" autocomplete="off" autocapitalize="words">
+  </div>
+  <div class="actions">
+    <button class="button" type="submit">{{ "Save" if editing else "Add meet" }}</button>
+    <a class="button secondary" href="{{ url_for('meet_detail', meet_id=meet_id) if editing else url_for('meet_list') }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

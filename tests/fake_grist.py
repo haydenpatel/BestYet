@@ -1,4 +1,4 @@
-"""A small in-memory fake of the Grist REST endpoints the init script uses."""
+"""A small in-memory fake of the Grist REST endpoints the init script and the app use."""
 
 import json
 import re
@@ -116,6 +116,13 @@ class FakeGrist:
                     rows.append({"id": max((x["id"] for x in rows), default=0) + 1, **r})
                     added.append({"id": rows[-1]["id"]})
                 return httpx.Response(200, json={"records": added})
+            if method == "PATCH":
+                rows = {x["id"]: x for x in self.rows.get(m[1], [])}
+                if any(r["id"] not in rows for r in body["records"]):
+                    return httpx.Response(404, json={"error": "no such row"})
+                for r in body["records"]:
+                    rows[r["id"]]["fields"] = {**rows[r["id"]]["fields"], **r["fields"]}
+                return httpx.Response(200)
             if method != "GET":
                 return httpx.Response(404, json={"error": "not found"})
             return httpx.Response(200, json={"records": list(self.rows.get(m[1], []))})
