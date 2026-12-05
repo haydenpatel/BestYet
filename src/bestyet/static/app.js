@@ -18,12 +18,13 @@
   }
 
   // A message over the foot of the page, taken away again by an empty text. Its Reload link retries
-  // by loading `path` as a whole page, for use without browser UI.
+  // by loading `path` as a whole page, for use without browser UI; with no path it is hidden.
   function warn(text, path) {
     var notice = document.querySelector("[data-load-failed]");
     notice.querySelector("p").textContent = text;
     var link = notice.querySelector("a");
     if (path) link.href = path;
+    link.hidden = !path;
     showReloading(link, false);
     leaving = null; // a reload still waiting is dropped
     notice.hidden = !text;
@@ -32,7 +33,7 @@
   // No longer waiting: the bar, the dimming and the highlight go.
   function done() {
     clearTimeout(timer);
-    root.classList.remove("loading");
+    root.classList.remove("loading", "saving");
     announce("");
     if (chosen) {
       chosen.classList.remove("chosen");
@@ -48,10 +49,20 @@
     });
   }
 
+  function sending(detail) {
+    return detail.requestConfig.verb !== "get";
+  }
+
   function failed(event) {
     resetDropdown();
     // _switcher.js hides it on the way to the remembered athlete
     document.querySelector("main").style.visibility = "";
+    // A form keeps what was typed: sending it again is the retry. If it did reach Grist, a new
+    // meet sent again is refused as a duplicate.
+    if (sending(event.detail)) {
+      warn("Could not save. Check the connection and try again.");
+      return;
+    }
     warn(
       "Could not load the page. Check the connection and try again.",
       event.detail.pathInfo.finalRequestPath
@@ -72,7 +83,10 @@
       if (!control) return;
       if (event.shiftKey || event.altKey) {
         event.stopImmediatePropagation(); // for the browser: htmx leaves only Ctrl and Cmd to it
-      } else if (root.classList.contains("loading") && controlFor(control) !== chosen) {
+      } else if (
+        (root.classList.contains("loading") || root.classList.contains("saving")) &&
+        controlFor(control) !== chosen
+      ) {
         event.preventDefault(); // dimmed: also for the keyboard
         event.stopImmediatePropagation();
       }
@@ -118,14 +132,19 @@
     done();
     warn("");
     request = event.detail.xhr;
+    var saving = sending(event.detail);
     // Loading the page already shown only refreshes it.
-    if (event.detail.pathInfo.finalRequestPath === location.pathname + location.search) return;
+    var path = event.detail.pathInfo.finalRequestPath;
+    if (!saving && path === location.pathname + location.search) return;
     chosen = controlFor(event.detail.elt);
     chosen.classList.add("chosen");
     chosen.parentElement.classList.add("choosing");
+    // A form being sent: other controls are dimmed and ignore taps at once, so nothing leaves the
+    // page with the save still running. The bar still waits.
+    if (saving) root.classList.add("saving");
     timer = setTimeout(function () {
       root.classList.add("loading");
-      announce("Loading");
+      announce(saving ? "Saving" : "Loading");
     }, SHOW_AFTER);
   });
 
@@ -140,11 +159,13 @@
   document.addEventListener("htmx:timeout", failed);
 
   // Error pages are swapped in like any other. A response that is not one of the app's pages has
-  // nothing to swap in, so the browser loads it.
+  // nothing to swap in, so the browser loads it; for a form, that would lose what was typed, so it
+  // counts as a failed send.
   document.addEventListener("htmx:beforeSwap", function (event) {
     if (event.detail.serverResponse.indexOf('id="page"') === -1) {
       event.detail.shouldSwap = false;
-      location.assign(event.detail.pathInfo.finalRequestPath);
+      if (sending(event.detail)) failed(event);
+      else location.assign(event.detail.pathInfo.finalRequestPath);
     }
   });
 

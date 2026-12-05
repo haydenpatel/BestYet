@@ -1,8 +1,9 @@
-"""Read-only access to the BestYet tables, with Ref ids resolved to names.
+"""Access to the BestYet tables, with Ref ids resolved to names.
 
 Grist owns the logic: `Value`, `Date`, `IsPB` and `IsNewPB` on Results, `ResultCount` on Meets
 and `Best`, `BestMeet` and `BestDate` on the PB summary table are read as Grist computed them,
 never recalculated here. A cell Grist could not compute, or an empty one, reads as None.
+Writes send raw inputs only (a meet's name, date and location), never a computed column.
 """
 
 import json
@@ -99,8 +100,12 @@ def _number(value: object) -> float | None:
     return float(value)
 
 
+def _meet_fields(name: str, day: date, location: str) -> dict:
+    return {"Name": name, "Date": dates.to_grist(day), "Location": location}
+
+
 class Data:
-    """The tables the screens show. Every method reads from Grist when called."""
+    """The tables the screens show. Every method reads from (or writes to) Grist when called."""
 
     def __init__(self, client: GristClient, lookups: Lookups | None = None):
         self._client = client
@@ -144,6 +149,13 @@ class Data:
             for r in self._client.records("Meets")
             if (name := _text((f := r["fields"]).get("Name")))
         ]
+
+    def add_meet(self, name: str, day: date, location: str) -> int:
+        """Add a meet. Returns its row id."""
+        return self._client.add("Meets", [_meet_fields(name, day, location)])[0]
+
+    def update_meet(self, meet_id: int, name: str, day: date, location: str) -> None:
+        self._client.patch("Meets", [{"id": meet_id, "fields": _meet_fields(name, day, location)}])
 
     def results(self) -> list[Result]:
         self._lookups.invalidate()  # names as they are now, not as cached up to 30 s ago

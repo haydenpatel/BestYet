@@ -13,6 +13,7 @@ from bestyet.init_errors import explain
 
 NOT_FOUND = "That page does not exist."
 FAILED = "Something went wrong. Try again."
+OTHER_SITE = "That form can only be sent from BestYet itself."
 KEPT_HEADERS = ("Allow", "Retry-After")  # a client needs these with 405, 429 and 503
 
 
