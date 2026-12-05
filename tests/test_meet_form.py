@@ -241,6 +241,19 @@ def test_a_failed_send_keeps_the_form_and_offers_no_reload(web):
     assert 'warn("Could not save. Check the connection and try again.");' in script
     assert "link.hidden = !path;" in script
     assert 'announce(saving ? "Saving" : "Loading");' in script
+    # a reply that is not one of the app's pages (a proxy's error page) is a failed send too
+    assert "if (sending(event.detail)) failed(event);\n      else location.assign(" in script
+
+
+def test_while_a_form_is_sent_nothing_else_takes_taps(web):
+    with web.get("/static/app.js") as response:
+        script = response.text
+    assert 'if (saving) root.classList.add("saving");' in script
+    assert 'root.classList.contains("saving")) &&\n        controlFor(control) !== chosen' in script
+    assert 'root.classList.remove("loading", "saving");' in script
+    with web.get("/static/app.css") as response:
+        css = response.text
+    assert ".saving a:not(.chosen), .saving .pick:not(.chosen) { opacity: 0.4;" in css
 
 
 def test_names_are_escaped(fake, web):

@@ -33,7 +33,7 @@
   // No longer waiting: the bar, the dimming and the highlight go.
   function done() {
     clearTimeout(timer);
-    root.classList.remove("loading");
+    root.classList.remove("loading", "saving");
     announce("");
     if (chosen) {
       chosen.classList.remove("chosen");
@@ -83,7 +83,10 @@
       if (!control) return;
       if (event.shiftKey || event.altKey) {
         event.stopImmediatePropagation(); // for the browser: htmx leaves only Ctrl and Cmd to it
-      } else if (root.classList.contains("loading") && controlFor(control) !== chosen) {
+      } else if (
+        (root.classList.contains("loading") || root.classList.contains("saving")) &&
+        controlFor(control) !== chosen
+      ) {
         event.preventDefault(); // dimmed: also for the keyboard
         event.stopImmediatePropagation();
       }
@@ -136,6 +139,9 @@
     chosen = controlFor(event.detail.elt);
     chosen.classList.add("chosen");
     chosen.parentElement.classList.add("choosing");
+    // A form being sent: other controls are dimmed and ignore taps at once, so nothing leaves the
+    // page with the save still running. The bar still waits.
+    if (saving) root.classList.add("saving");
     timer = setTimeout(function () {
       root.classList.add("loading");
       announce(saving ? "Saving" : "Loading");
@@ -153,11 +159,13 @@
   document.addEventListener("htmx:timeout", failed);
 
   // Error pages are swapped in like any other. A response that is not one of the app's pages has
-  // nothing to swap in, so the browser loads it.
+  // nothing to swap in, so the browser loads it; for a form, that would lose what was typed, so it
+  // counts as a failed send.
   document.addEventListener("htmx:beforeSwap", function (event) {
     if (event.detail.serverResponse.indexOf('id="page"') === -1) {
       event.detail.shouldSwap = false;
-      location.assign(event.detail.pathInfo.finalRequestPath);
+      if (sending(event.detail)) failed(event);
+      else location.assign(event.detail.pathInfo.finalRequestPath);
     }
   });
 

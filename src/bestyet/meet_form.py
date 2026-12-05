@@ -4,9 +4,9 @@ Name and date are required; location is optional. Text is trimmed. A meet with t
 (ignoring case) and date as another meet is refused; the same name on another date is allowed.
 """
 
+import datetime
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import date
 
 from bestyet import dates
 from bestyet.data import Meet
@@ -31,7 +31,7 @@ class MeetForm:
     def sent(cls, form) -> "MeetForm":
         return cls(*(str(form.get(key, "")).strip() for key in ("name", "date", "location")))
 
-    def check(self, meets: Iterable[Meet], editing: int | None = None) -> date | None:
+    def check(self, meets: Iterable[Meet], editing: int | None = None) -> datetime.date | None:
         """The date to store, or None with `errors` (or `duplicate`) set."""
         if not self.name:
             self.errors["name"] = NO_NAME
@@ -48,7 +48,7 @@ class MeetForm:
         return None if self.duplicate else day
 
 
-def new(meets: Iterable[Meet], today: date) -> MeetForm:
+def new(meets: Iterable[Meet], today: datetime.date) -> MeetForm:
     """An empty form for today, with the location of the most recently added meet that has one."""
     latest = max((m for m in meets if m.location), key=lambda m: m.id, default=None)
     return MeetForm(date=dates.format_iso(today), location=latest.location if latest else "")
