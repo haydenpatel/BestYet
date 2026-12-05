@@ -229,14 +229,14 @@ def create_app(
         holds."""
         data = current_data()
         events = data.events()
-        athlete = int(form.athlete) if form.athlete.isdigit() else None
+        athlete = int(form.athlete) if form.athlete.isdecimal() else None
         page = render_template(
             "result_form.html",
             result_id=result_id,
             form=form,
             athletes=data.athletes(),
             event_groups=result_form.event_groups(
-                events, data.categories(), results or data.results(), athlete
+                events, data.categories(), data.results() if results is None else results, athlete
             ),
             meets=meets.newest_first(data.meets()),
             problem=problem,

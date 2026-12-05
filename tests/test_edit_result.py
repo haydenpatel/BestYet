@@ -99,9 +99,8 @@ def test_a_changed_athlete_event_or_meet_is_checked_and_sent(fake, web):
     calls = logged(fake)
     response = edit(web, athlete="3", event="4", meet="1")
     assert response.headers["Location"] == "/meets/1?athlete=3&saved=2"
-    assert calls == ["GET Athletes/records", "GET Events/records", "GET Meets/records"] + [
-        "PATCH Results/records"
-    ]
+    reads = ["GET Athletes/records", "GET Events/records", "GET Meets/records"]
+    assert calls == [*reads, "PATCH Results/records"]
     assert fake.writes == [("PATCH", TABLE + "/records")]
     fields = row(fake, 2)
     assert (fields["Athlete"], fields["Event"], fields["Meet"]) == (3, 4, 1)
@@ -143,6 +142,7 @@ def test_after_saving_the_meet_confirms_the_edit(fake, web):
     [
         ({"athlete": "99"}, [("athlete-error", "Choose an athlete.")]),
         ({"athlete": ""}, [("athlete-error", "Choose an athlete.")]),
+        ({"athlete": "²"}, [("athlete-error", "Choose an athlete.")]),
         ({"event": "99"}, [("event-error", "Choose an event.")]),
         ({"meet": "x"}, [("meet-error", "Choose a meet.")]),
         ({"meet": "99"}, [("meet-error", "Choose a meet.")]),
