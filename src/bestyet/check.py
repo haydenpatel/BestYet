@@ -158,8 +158,8 @@ def find_differences(
 
 
 def find_suggestions(columns: Mapping[str, Mapping[str, Mapping]]) -> list[str]:
-    """Pure: Ref columns that still show the target column an earlier contract used.
-    `columns` is as for `find_differences`."""
+    """Pure: Ref columns that still show the target column an earlier contract used, once the
+    contract's target column exists. `columns` is as for `find_differences`."""
     out = []
     refs = {t: {c: f.get("colRef") for c, f in cols.items()} for t, cols in columns.items()}
     for table in schema.TABLES:
@@ -167,7 +167,7 @@ def find_suggestions(columns: Mapping[str, Mapping[str, Mapping]]) -> list[str]:
         for c in table.columns:
             if c.id in cols and c.ref_table:
                 target = refs.get(c.ref_table, {})
-                if _shows_old(c, cols[c.id].get("visibleCol"), target):
+                if c.visible_col in target and _shows_old(c, cols[c.id].get("visibleCol"), target):
                     out.append(
                         f"{table.id}.{c.id} shows {c.ref_table}.{c.old_visible_col}. "
                         f"The contract now uses {c.visible_col}: in Grist, set the column's "

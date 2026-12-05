@@ -157,6 +157,14 @@ def test_missing_meet_label_is_named():
     assert differences(fake) == ["Meets: column 'Label' is missing"]
 
 
+def test_no_suggestion_to_show_the_label_until_it_exists():
+    fake = initialised()
+    show_meet_name(fake)
+    del fake.tables["Meets"]["Label"]
+    with GristClient(BASE, DOC, CONFIG.grist_api_key, transport=fake.transport) as client:
+        assert review_document(client) == (["Meets: column 'Label' is missing"], [])
+
+
 def test_raw_data_view_is_not_a_page():
     fake = initialised()
     fake.views.clear()

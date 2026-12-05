@@ -144,12 +144,13 @@ def test_an_older_document_gets_the_label_and_its_meet_picker_is_left_as_is(caps
     assert run(fake) == 0
     assert fake.tables["Meets"]["Label"]["formula"] == schema.LABEL_FORMULA
     assert fake.tables["Results"]["Meet"]["visibleCol"] == name
-    out = capsys.readouterr().out
-    assert "Suggested (this script leaves it as is):" in out
-    assert "Results.Meet shows Meets.Name." in out
+    assert "Suggested" not in capsys.readouterr().out  # Label did not exist yet
     before = len(fake.writes)
     assert run(fake) == 0
     assert len(fake.writes) == before
+    out = capsys.readouterr().out
+    assert "Suggested (this script leaves it as is):" in out
+    assert "Results.Meet shows Meets.Name." in out
 
 
 def test_choices_and_the_default_division_label(fresh):

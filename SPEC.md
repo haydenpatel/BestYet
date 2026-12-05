@@ -53,7 +53,7 @@ Table and column ids are case sensitive. At startup, read the schema from `GET /
 - The default event list is opt-in (`--seed-events` in the init script), not loaded by default. It assigns Sprints (60m to 400m), Middle distance (800m, 1500m, 3000m), Hurdles (80m Hurdles, 100m Hurdles), Jumps (Long Jump, High Jump, Triple Jump) and Throws (Shot Put, Discus, Javelin, Turbo Javelin, Vortex). An existing event keeps its category.
 
 ### Meets
-- `Name` (Text, unique, for example "Club night")
+- `Name` (Text, for example "Club night"; a meet is unique by name and date)
 - `Date` (Date)
 - `Location` (Text)
 - `ResultCount` (Int, formula, read only): the number of results in the meet.
