@@ -1,7 +1,8 @@
 {# Add result, at the top of a meet. The meet is the page's; the athlete is chosen with the chips,
    so it is in the address and kept after saving. A plain form, so it works without scripting;
    htmx sends it like the meet form (meet_form.html). After saving the meet opens again for the
-   same athlete, saying what was added. #}
+   same athlete, saying what was added. An edited result is confirmed here too, and a delete. #}
+{% from "_result_fields.html" import event_field, mark_and_place, focus_on %}
 <section class="add-result" aria-labelledby="add-result">
   <h2 class="category" id="add-result">Add result</h2>
   {% if not everyone %}
@@ -9,50 +10,17 @@
   {% else %}
   {{ athlete_chips(everyone, selected, "meet_detail", {"meet_id": meet.id}) }}
   {% if problem %}<p class="problem" role="alert">{{ problem }}</p>{% endif %}
+  {% if deleted %}<p class="added" role="status">Result deleted.</p>{% endif %}
   {% if selected %}
-  {% if added %}
-  <p class="added" role="status">Added {{ added.event }}: {{ added.value|mark(kinds.get(added.event_id)) if added.value is not none else added.mark }}{% if added.place %}, {{ added.place|place }}{% endif %}.</p>
+  {% if done %}
+  {% set verb, r = done %}
+  <p class="added" role="status">{{ verb }} {{ r.event }}: {{ r.value|mark(kinds.get(r.event_id)) if r.value is not none else r.mark }}{% if r.place %}, {{ r.place|place }}{% endif %}.</p>
   {% endif %}
-  {% set errors = form.errors %}
+  {% set focus = focus_on(form, ["event", "mark", "place"]) %}
   <form class="form" method="post" action="{{ url_for('add_result', meet_id=meet.id, athlete=selected.id) }}"
         hx-replace-url="true" hx-disabled-elt="find button" hx-request='{"timeout": 20000}'>
-    <div class="field">
-      <label for="event">Event</label>
-      <select id="event" name="event" required
-        {%- if errors.event %} aria-invalid="true" aria-describedby="event-error" autofocus{% endif %}>
-        <option value=""{% if not form.event %} selected{% endif %} disabled>Choose an event</option>
-        {% set chosen = namespace(done=false) %}
-        {% for label, group in event_groups %}
-        <optgroup label="{{ label }}">
-          {% for event in group %}
-          {% set here = not chosen.done and form.event == event.id|string %}
-          {% if here %}{% set chosen.done = true %}{% endif %}
-          <option value="{{ event.id }}"{% if here %} selected{% endif %}>{{ event.name }}</option>
-          {% endfor %}
-        </optgroup>
-        {% endfor %}
-      </select>
-      {% if errors.event %}<p class="field-error" id="event-error">{{ errors.event }}</p>{% endif %}
-    </div>
-    <div class="field-row">
-      <div class="field mark">
-        <label for="mark">Mark</label>
-        <input id="mark" name="mark" value="{{ form.mark }}" required inputmode="decimal" autocomplete="off"
-          {%- if errors.mark %} aria-invalid="true" aria-describedby="mark-error mark-hint"{% if not errors.event %} autofocus{% endif %}
-          {%- elif form.warning %} aria-describedby="mark-warning mark-hint" autofocus
-          {%- else %} aria-describedby="mark-hint"{% endif %}>
-        <p class="hint" id="mark-hint">Like 13.45, or m:ss.ss</p>
-        {% if errors.mark %}<p class="field-error" id="mark-error">{{ errors.mark }}</p>{% endif %}
-        {% if form.warning %}<p class="field-error" id="mark-warning">{{ form.warning }} Add it again to keep it.</p>{% endif %}
-        {% if form.confirmed %}<input type="hidden" name="confirmed" value="{{ form.confirmed }}">{% endif %}
-      </div>
-      <div class="field place">
-        <label for="place">Place <span class="optional">(optional)</span></label>
-        <input id="place" name="place" value="{{ form.place }}" inputmode="numeric" autocomplete="off"
-          {%- if errors.place %} aria-invalid="true" aria-describedby="place-error"{% if not errors.event and not errors.mark %} autofocus{% endif %}{% endif %}>
-        {% if errors.place %}<p class="field-error" id="place-error">{{ errors.place }}</p>{% endif %}
-      </div>
-    </div>
+    {{ event_field(form, event_groups, focus) }}
+    {{ mark_and_place(form, focus, "Add it again to keep it.") }}
     <div class="actions">
       <button class="button" type="submit">Add result</button>
     </div>

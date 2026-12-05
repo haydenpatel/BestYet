@@ -19,7 +19,8 @@
 <ul class="card">
   {% for row in rows %}
   {% set r = row.result %}
-  <li>
+  {# The row opens the result to edit or delete it. #}
+  <li><a class="row-link" href="{{ url_for('edit_result', result_id=r.id) }}">
     <div class="pb-line">
       <span class="pb-event">{{ r.event }}{% if r.implement %} · {{ r.implement }}{% endif %}</span>
       <span class="pb-result">
@@ -29,7 +30,7 @@
       </span>
     </div>
     {% if r.place %}<div class="pb-when">{{ r.place|place }}</div>{% endif %}
-  </li>
+  </a></li>
   {% endfor %}
 </ul>
 {% else %}

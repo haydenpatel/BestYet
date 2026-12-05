@@ -200,6 +200,10 @@ return min(dated, key=lambda r: r.Date).Meet if dated else tied[0].Meet
    - "Add result" sits above the results: the athlete chips (as on Personal Bests, the same remembered athlete, in the address as `?athlete=`), then event, mark (hint "Like 13.45, or m:ss.ss") and place, and "Add result". The picker's first group, "Recent", is the athlete's last five events, most recently entered first; then the categories as on Personal Bests. With no athlete chosen: "Choose an athlete." After saving, the meet opens again for the same athlete with "Added 100m: 13.20 s, 1st." The form is sent as the meet form is.
    - Tap a result to edit or delete (confirm delete).
 4. **Edit result:** Athlete, Event, Mark, Place. Meet shown but changeable.
+   - At `/results/<id>/edit`, opened from the result's row, with the Meets tab current. Athlete (dropdown), event (the same picker, Recent for the chosen athlete), mark, place and meet (dropdown, newest first, as "Name · 18 Apr"). "Save" and "Cancel" (back to the meet). An unknown result is "That page does not exist." (404).
+   - Only the fields that were changed are sent, so a result keeps its `Grade`, `Division` and `Implement` unless its athlete or event changes. Nothing changed sends nothing. After saving, the result's meet opens for its athlete with "Saved 100m: 13.20 s, 1st."
+   - "Delete result" under the form opens "Delete this result? This cannot be undone." and a "Delete" button (no scripting needed). After deleting, the meet opens again with "Result deleted."
+   - Both forms are sent as the meet form is.
 
 Out of scope for v1: charts, offline queue, multi-user accounts, editing Athletes, Events or Implements (done in Grist).
 
@@ -208,6 +212,7 @@ Out of scope for v1: charts, offline queue, multi-user accounts, editing Athlete
 - Validate `Mark` before sending. Accept a number such as `2.98` or `13.45`, or `m:ss.ss` such as `2:15.30`. Strip a trailing `m` or `s`. Reject anything else with a clear inline message, because the Grist `Value` formula throws on junk.
 - A mark with more than two decimals should warn but is allowed. The form comes back with the warning, and sending the same mark again saves it.
 - Add result: an event is needed ("Choose an event."); a place, if given, is a whole number from 1 ("Enter a place as a whole number, like 3."). Athlete, Event, Meet, Mark and Place (when given) go in one create call.
+- Edit result: the same checks, plus an athlete ("Choose an athlete.") and a meet ("Choose a meet."). A changed athlete, event or meet is checked against Grist; nothing else is read before saving. A mark stored with more than two decimals is not warned about again. An emptied place is cleared.
 - Show Grist API errors as readable messages, never as raw tracebacks, and never include headers or keys. A form that Grist could not save is shown again as sent, with the message above it.
 - Meet form: a name and a date are needed ("Enter a name.", "Enter a date."); text is trimmed. A meet with the same name (ignoring case) and date as another is refused: "There is already a meet called “Name” on 18 Apr." with a link to it. The same name on another date is allowed.
 - Forms are only taken from the app's own pages: a request whose `Sec-Fetch-Site` is not `same-origin` or `none` (or, without it, whose `Origin` names another host) is refused (403), as there is no login.

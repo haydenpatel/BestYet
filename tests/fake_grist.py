@@ -106,6 +106,12 @@ class FakeGrist:
                 200,
                 json={"records": [{"id": i, "fields": {"name": n}} for i, n in self.views.items()]},
             )
+        if (m := re.fullmatch(r"tables/([^/]+)/data/delete", rest)) and method == "POST":
+            rows = self.rows.get(m[1], [])
+            if any(i not in {x["id"] for x in rows} for i in body):
+                return httpx.Response(400, json={"error": "no such row"})
+            self.rows[m[1]] = [x for x in rows if x["id"] not in body]
+            return httpx.Response(200)
         if m := re.fullmatch(r"tables/([^/]+)/records", rest):
             if m[1] not in self.tables:
                 return httpx.Response(404, json={"error": "not found"})

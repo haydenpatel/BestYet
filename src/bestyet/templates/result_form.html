@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% from "_result_fields.html" import event_field, mark_and_place, focus_on %}
+{# Edit result: athlete, event, mark, place and meet. Sent as the meet form is (meet_form.html),
+   with the fields as the form opened, so that only what was changed is sent. Delete asks first:
+   its button is folded away until "Delete result" is opened, which needs no scripting. #}
+{% set was_meet = form.was.meet|int %}
+{% block title %}Edit result - BestYet{% endblock %}
+{% block heading %}Edit result{% endblock %}
+{% block body %}
+{% set errors = form.errors %}
+{% set focus = focus_on(form, ["athlete", "event", "mark", "place", "meet"]) %}
+{% if problem %}<p class="problem" role="alert">{{ problem }}</p>{% endif %}
+<form class="form" method="post" action="{{ url_for('update_result', result_id=result_id) }}"
+      hx-replace-url="true" hx-disabled-elt="find button" hx-request='{"timeout": 20000}'>
+  {% for key, value in form.was.items() %}
+  <input type="hidden" name="was_{{ key }}" value="{{ value }}">
+  {% endfor %}
+  <div class="field">
+    <label for="athlete">Athlete</label>
+    {% set known = athletes|map(attribute="id")|map("string")|select("equalto", form.athlete)|list %}
+    <select id="athlete" name="athlete" required
+      {%- if errors.athlete %} aria-invalid="true" aria-describedby="athlete-error"{% endif %}
+      {%- if focus == "athlete" %} autofocus{% endif %}>
+      <option value=""{% if not known %} selected{% endif %} disabled>Choose an athlete</option>
+      {% for athlete in athletes %}
+      <option value="{{ athlete.id }}"{% if form.athlete == athlete.id|string %} selected{% endif %}>{{ athlete.name }}</option>
+      {% endfor %}
+    </select>
+    {% if errors.athlete %}<p class="field-error" id="athlete-error">{{ errors.athlete }}</p>{% endif %}
+  </div>
+  {{ event_field(form, event_groups, focus) }}
+  {{ mark_and_place(form, focus, "Save it again to keep it.") }}
+  <div class="field">
+    <label for="meet">Meet</label>
+    {% set known = meets|map(attribute="id")|map("string")|select("equalto", form.meet)|list %}
+    <select id="meet" name="meet" required
+      {%- if errors.meet %} aria-invalid="true" aria-describedby="meet-error"{% endif %}
+      {%- if focus == "meet" %} autofocus{% endif %}>
+      <option value=""{% if not known %} selected{% endif %} disabled>Choose a meet</option>
+      {% for meet in meets %}
+      <option value="{{ meet.id }}"{% if form.meet == meet.id|string %} selected{% endif %}>{{ [meet.name, meet.date and meet.date|day(today)]|select|join(" · ") }}</option>
+      {% endfor %}
+    </select>
+    {% if errors.meet %}<p class="field-error" id="meet-error">{{ errors.meet }}</p>{% endif %}
+  </div>
+  <div class="actions">
+    <button class="button" type="submit">Save</button>
+    <a class="button secondary" href="{{ url_for('meet_detail', meet_id=was_meet) if was_meet else url_for('meet_list') }}">Cancel</a>
+  </div>
+</form>
+<details class="delete">
+  <summary class="button secondary">Delete result</summary>
+  <form method="post" action="{{ url_for('delete_result', result_id=result_id) }}"
+        hx-replace-url="true" hx-disabled-elt="find button" hx-request='{"timeout": 20000}'>
+    <input type="hidden" name="meet" value="{{ form.was.meet }}">
+    <input type="hidden" name="athlete" value="{{ form.was.athlete }}">
+    <p>Delete this result? This cannot be undone.</p>
+    <div class="actions">
+      <button class="button" type="submit">Delete</button>
+    </div>
+  </form>
+</details>
+{% endblock %}

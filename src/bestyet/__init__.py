@@ -9,7 +9,7 @@ from flask import Flask, abort, redirect, render_template, request, url_for
 from bestyet import dates, errors, marks, meet_form, meets, pbs, result_form
 from bestyet.check import FIX_HINT, ContractError, require_contract
 from bestyet.config import Config, ConfigError
-from bestyet.data import Data, Meet, current_data
+from bestyet.data import Data, Meet, Result, current_data
 from bestyet.grist import GristClient, GristError
 
 
@@ -155,22 +155,19 @@ def create_app(
 
     def meet_view(meet_id: int) -> dict:
         """What the meet screen shows, read from Grist: the meet, its results by athlete and,
-        for the athlete in `?athlete=`, the Add result form's choices. `?added=` names a result
-        just added, to confirm it."""
+        for the athlete in `?athlete=`, the Add result form's choices. `?added=` or `?saved=`
+        names a result just added or edited, to confirm it; `?deleted=1` confirms a delete."""
         data = current_data()
         meet = find_meet(meet_id, data.meets())
         athletes, events, results = data.athletes(), data.events(), data.results()
         wanted = request.args.get("athlete", type=int)
         selected = next((a for a in athletes if a.id == wanted), None)
-        added = request.args.get("added", type=int)
-        added = selected and next(
-            (
-                r
-                for r in meets.results_of(meet.id, results)
-                if r.id == added and r.athlete_id == selected.id
-            ),
-            None,
-        )
+        done = None
+        if selected:
+            mine = [r for r in meets.results_of(meet.id, results) if r.athlete_id == selected.id]
+            for verb in ("Added", "Saved"):
+                shown = request.args.get(verb.lower(), type=int)
+                done = done or next(((verb, r) for r in mine if r.id == shown), None)
         return {
             "meet": meet,
             "athletes": meets.by_athlete(meet.id, results, events),
@@ -179,7 +176,8 @@ def create_app(
             "event_groups": selected
             and result_form.event_groups(events, data.categories(), results, selected.id),
             "kinds": {e.id: e.kind for e in events},
-            "added": added,
+            "done": done,
+            "deleted": request.args.get("deleted") == "1",
         }
 
     def meet_page(view: dict, form=None, status=200, problem=None):
@@ -219,6 +217,81 @@ def create_app(
             return meet_page(meet_view(meet_id), form, 502, errors.grist_message(e, config))
         target = url_for("meet_detail", meet_id=meet_id, athlete=wanted, added=added)
         return redirect(target, 303)
+
+    def find_result(result_id: int, results: list[Result]) -> Result:
+        result = next((r for r in results if r.id == result_id), None)
+        if result is None:
+            abort(404)
+        return result
+
+    def result_page(result_id: int, form, status=200, problem=None, results=None):
+        """Edit result, read from Grist: the form's choices, with Recent for the athlete it
+        holds."""
+        data = current_data()
+        events = data.events()
+        athlete = int(form.athlete) if form.athlete.isdigit() else None
+        page = render_template(
+            "result_form.html",
+            result_id=result_id,
+            form=form,
+            athletes=data.athletes(),
+            event_groups=result_form.event_groups(
+                events, data.categories(), results or data.results(), athlete
+            ),
+            meets=meets.newest_first(data.meets()),
+            problem=problem,
+            today=dates.today(config.tz),
+        )
+        return page, status
+
+    def after_result(meet_id: int | None, athlete_id: int | None, **args):
+        """The meet a result is in, for its athlete; Meets when there is no meet."""
+        if not meet_id:
+            return redirect(url_for("meet_list"), 303)
+        target = url_for("meet_detail", meet_id=meet_id, athlete=athlete_id or None, **args)
+        return redirect(target, 303)
+
+    @app.get("/results/<int:result_id>/edit")
+    def edit_result(result_id: int):
+        results = current_data().results()
+        form = result_form.ResultForm.of(find_result(result_id, results))
+        return result_page(result_id, form, results=results)
+
+    @app.post("/results/<int:result_id>/edit")
+    def update_result(result_id: int):
+        """Check and save an edited result, then open its meet for its athlete; or show the form
+        again as sent. Only what was changed is sent, and only a changed athlete, event or meet
+        is read from Grist first, so the save is not kept waiting."""
+        data = current_data()
+        form = result_form.ResultForm.sent(request.form)
+        changes = form.changes(data.athletes, data.events, data.meets)
+        if changes is None:
+            return result_page(result_id, form, 422)
+        try:
+            if changes:
+                data.update_result(result_id, changes)
+        except GristError as e:
+            app.logger.warning("Grist request failed (status %s, %s)", e.status, e.cause or "http")
+            return result_page(result_id, form, 502, errors.grist_message(e, config))
+        return after_result(int(form.meet), int(form.athlete), saved=result_id)
+
+    @app.post("/results/<int:result_id>/delete")
+    def delete_result(result_id: int):
+        """Delete a result, then open the meet it was in. Nothing is read first. A delete that
+        fails because the result is already gone (one sent again after a lost reply) still
+        opens the meet."""
+        data = current_data()
+        meet_id = request.form.get("meet", type=int)
+        athlete_id = request.form.get("athlete", type=int)
+        try:
+            data.delete_result(result_id)
+        except GristError as e:
+            app.logger.warning("Grist request failed (status %s, %s)", e.status, e.cause or "http")
+            results = data.results()
+            if any(r.id == result_id for r in results):
+                form = result_form.ResultForm.of(find_result(result_id, results))
+                return result_page(result_id, form, 502, errors.grist_message(e, config), results)
+        return after_result(meet_id, athlete_id, deleted=1)
 
     @app.get("/health")
     def health():
