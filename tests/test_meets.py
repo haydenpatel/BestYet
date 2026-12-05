@@ -116,8 +116,13 @@ def test_the_page_is_titled_and_its_tab_marked(web):
     assert "<title>Meets - BestYet</title>" in html
     assert "<h1>Meets</h1>" in html
     tabs = re.findall(r'<a id="tab-\w+" href="([^"]*)"([^>]*)>([^<]*)</a>', html)
-    assert tabs == [("/", "", "Personal Bests"), ("/meets", ' aria-current="page"', "Meets")]
-    assert 'href="/meets">Meets</a>' in web.get("/").text
+    assert tabs == [
+        ("/", ' aria-label="Personal Bests"', "PBs"),
+        ("/meets", ' aria-current="page"', "Meets"),
+    ]
+    home = web.get("/").text
+    assert 'href="/" aria-current="page" aria-label="Personal Bests">PBs</a>' in home
+    assert 'href="/meets">Meets</a>' in home
 
 
 def test_the_screen_never_writes(fake, web):
