@@ -87,7 +87,7 @@ def build_plan(
     needs; `demo_data` adds its step last and the caller checks the tables are empty. Ids are
     matched ignoring case: a case-only difference is a conflict for the owner to fix in Grist.
     """
-    plan = Plan(suggestions=find_suggestions(actual))
+    plan = Plan()
     tables = {t.lower(): t for t in actual}
     formula_steps: list[Step] = []
     visible_steps: list[Step] = []
@@ -112,6 +112,8 @@ def build_plan(
             visible_steps.append(SetVisibleCols(table.id, items))
     plan.steps.extend(formula_steps)
     plan.steps.extend(visible_steps)
+    adding = {(s.table, c.id) for s in plan.steps if isinstance(s, AddColumns) for c in s.columns}
+    plan.suggestions = find_suggestions(actual, adding)
     if not plan.conflicts:
         _plan_summary(plan, actual, pages, summary_tables)
     if not plan.conflicts:  # nothing is seeded into a document that needs a manual fix
