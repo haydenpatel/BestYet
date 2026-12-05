@@ -5,6 +5,7 @@ and `Results` standing in for the Results table.
 """
 
 import re
+from datetime import date
 from types import SimpleNamespace as NS
 
 from bestyet import schema
@@ -75,3 +76,16 @@ def test_best_meet_keeps_a_best_result_in_an_undated_meet():
     undated, worse = result(None, value=9.0, meet="M0"), result(100, value=12.0, meet="M1")
     assert best_meet([worse, undated], 9.0) == "M0"
     assert best_meet([], None) is None
+
+
+def test_meet_label_is_the_name_and_date():
+    assert run(schema.LABEL_FORMULA, Name="Club night", Date=date(2025, 11, 19)) == (
+        "Club night · 19 Nov 2025"
+    )
+    assert run(schema.LABEL_FORMULA, Name="Club night", Date=date(2026, 3, 7)) == (
+        "Club night · 7 Mar 2026"
+    )
+
+
+def test_meet_label_without_a_date_is_the_name():
+    assert run(schema.LABEL_FORMULA, Name="Club night", Date=None) == "Club night"

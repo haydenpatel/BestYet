@@ -119,15 +119,40 @@ def test_ref_columns_show_names(fresh):
     for table, col, target in [
         ("Results", "Athlete", "Athletes"),
         ("Results", "Event", "Events"),
-        ("Results", "Meet", "Meets"),
         ("Implements", "Event", "Events"),
     ]:
         assert fresh.tables[table][col]["visibleCol"] == fresh.refs[(target, "Name")]
     athlete = fresh.refs[("Results", "Athlete")]
     assert fresh.display[("Results", athlete)] == "$Athlete.Name"  # not just visibleCol
+    # The meet picker shows the label (name and date), so same-named meets differ.
+    assert fresh.tables["Results"]["Meet"]["visibleCol"] == fresh.refs[("Meets", "Label")]
+    assert fresh.display[("Results", fresh.refs[("Results", "Meet")])] == "$Meet.Label"
+    label = fresh.tables["Meets"]["Label"]
+    assert label["isFormula"] is True and label["formula"] == schema.LABEL_FORMULA
     summary = fresh.tables[schema.SUMMARY.id]
     assert summary["Athlete"]["visibleCol"] == fresh.refs[("Athletes", "Name")]
     assert summary["Event"]["visibleCol"] == fresh.refs[("Events", "Name")]
+
+
+def test_an_older_document_gets_the_label_and_its_meet_picker_is_left_as_is(capsys):
+    fake = FakeGrist()
+    assert run(fake) == 0
+    del fake.tables["Meets"]["Label"]
+    name = fake.ref("Meets", "Name")
+    fake.tables["Results"]["Meet"]["visibleCol"] = name
+    capsys.readouterr()
+    assert run(fake) == 0
+    assert fake.tables["Meets"]["Label"]["formula"] == schema.LABEL_FORMULA
+    assert fake.tables["Results"]["Meet"]["visibleCol"] == name
+    out = capsys.readouterr().out
+    assert "Suggested (this script leaves it as is):" in out
+    assert '"Show column" to Label once this run has added it.' in out
+    before = len(fake.writes)
+    assert run(fake) == 0
+    assert len(fake.writes) == before
+    out = capsys.readouterr().out
+    assert "Suggested (this script leaves it as is):" in out
+    assert "Results.Meet shows Meets.Name." in out
 
 
 def test_choices_and_the_default_division_label(fresh):
@@ -163,7 +188,7 @@ def test_partial_document_gets_only_the_missing_parts():
     tables["Athletes"]["Name"] = {"type": "Numeric"}  # wrong type: left as is
     fake = full_fake(tables)
     assert run(fake) == 0
-    assert set(fake.tables["Meets"]) == {"Name", "Date", "Location", "ResultCount"}
+    assert set(fake.tables["Meets"]) == set(schema.required_columns("Meets"))
     assert fake.tables["Results"]["Mark"] == {"type": "Text"}
     assert fake.tables["Athletes"]["Name"] == {"type": "Numeric"}
     assert len([w for w in fake.writes if w[0] == "POST"]) == 3

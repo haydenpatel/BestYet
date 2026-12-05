@@ -7,7 +7,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from bestyet import schema
-from bestyet.check import has_page
+from bestyet.check import find_suggestions, has_page
 from bestyet.init_steps import (
     AddColumns,
     CreateSummaryPage,
@@ -28,6 +28,7 @@ class Plan:
     steps: list[Step] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)  # reported, never acted on
     conflicts: list[str] = field(default_factory=list)  # case-only id clashes: the run fails
+    suggestions: list[str] = field(default_factory=list)  # an earlier contract's setting: kept
 
 
 def _is_plain(column: schema.Column) -> bool:
@@ -111,6 +112,8 @@ def build_plan(
             visible_steps.append(SetVisibleCols(table.id, items))
     plan.steps.extend(formula_steps)
     plan.steps.extend(visible_steps)
+    adding = {(s.table, c.id) for s in plan.steps if isinstance(s, AddColumns) for c in s.columns}
+    plan.suggestions = find_suggestions(actual, adding)
     if not plan.conflicts:
         _plan_summary(plan, actual, pages, summary_tables)
     if not plan.conflicts:  # nothing is seeded into a document that needs a manual fix
