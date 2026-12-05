@@ -21,6 +21,12 @@ def values(html):
     return dict(re.findall(r'<input id="\w+" name="(\w+)"(?: type="date")? value="([^"]*)"', html))
 
 
+def suggested(html):
+    """The locations the form suggests, in order."""
+    datalist = re.search(r'<datalist id="locations">(.*?)</datalist>', html, re.DOTALL)[1]
+    return re.findall(r'<option value="([^"]*)"></option>', datalist)
+
+
 def field_errors(html):
     return re.findall(r'<p class="field-error" id="(\w+)-error">([^<]*)</p>', html)
 
@@ -29,27 +35,54 @@ def meet(fake, row_id):
     return next(r["fields"] for r in fake.rows["Meets"] if r["id"] == row_id)
 
 
-def test_a_new_meet_is_for_today_at_the_last_location(fake, web):
+def test_a_new_meet_is_for_today_with_no_location(fake, web):
     html = web.get("/meets/new").text
     assert "<title>New meet - BestYet</title>" in html
     assert "<h1>New meet</h1>" in html
-    assert values(html) == {"name": "", "date": "2026-12-01", "location": "Demo Stadium"}
+    assert values(html) == {"name": "", "date": "2026-12-01", "location": ""}
     assert '<form class="form" method="post"\n      action="/meets/new"' in html
     assert 'href="/meets" class="current" hx-replace-url="true" data-up>Meets</a>' in html
-    assert 'class="button secondary" href="/meets">Cancel</a>' in html
     assert ">Add meet</button>" in html
     assert fake.writes == []
 
 
-def test_the_last_location_is_the_newest_meet_that_has_one(fake, web):
-    meet(fake, 2)["Location"] = "  "
-    assert values(web.get("/meets/new").text)["location"] == "Demo Field"
+def test_past_locations_are_suggested_once_each_most_recent_first(fake, web):
+    fake.rows["Meets"] += [
+        {"id": 3, "fields": {"Name": "A", "Date": None, "Location": "Undated Park"}},
+        {
+            "id": 4,
+            "fields": {
+                "Name": "B",
+                "Date": dates.to_grist(date(2026, 5, 2)),
+                "Location": " demo field ",
+            },
+        },
+        {
+            "id": 5,
+            "fields": {"Name": "C", "Date": dates.to_grist(date(2026, 5, 9)), "Location": "  "},
+        },
+    ]
+    html = web.get("/meets/new").text
+    assert 'value="" list="locations"' in html
+    assert suggested(html) == ["demo field", "Demo Stadium", "Undated Park"]
+    assert suggested(web.get("/meets/2/edit").text) == suggested(html)
     fake.rows["Meets"] = []
-    assert values(web.get("/meets/new").text)["location"] == ""
+    assert suggested(web.get("/meets/new").text) == []
+
+
+@pytest.mark.parametrize(
+    ("path", "back"), [("/meets/new", "/meets"), ("/meets/2/edit", "/meets/2")]
+)
+def test_cancel_goes_up_to_where_the_form_was_opened_from(web, path, back):
+    html = web.get(path).text
+    assert (
+        f'<a class="button secondary" href="{back}" hx-replace-url="true" data-up>Cancel</a>'
+        in html
+    )
 
 
 def test_adding_a_meet_stores_what_was_entered_and_opens_it(fake, web):
-    sent = {"name": "  Invented Meet ", "date": "2026-11-01", "location": " Invented Oval "}
+    sent = {"name": "  Invented \t Meet ", "date": "2026-11-01", "location": " Invented Oval "}
     response = web.post("/meets/new", data=sent)
     assert response.status_code == 303
     assert response.headers["Location"] == "/meets/3"
@@ -89,11 +122,12 @@ def test_a_name_and_a_real_date_are_needed(fake, web, sent, errors):
 
 
 def test_the_same_name_and_date_as_another_meet_is_refused(fake, web):
-    sent = {"name": " demo meet 2 ", "date": "2026-04-18", "location": "Elsewhere"}
+    meet(fake, 2)["Name"] = "Demo  Meet 2 "  # as typed in Grist
+    sent = {"name": " demo meet   2 ", "date": "2026-04-18", "location": "Elsewhere"}
     response = web.post("/meets/new", data=sent)
     assert response.status_code == 422
     assert (
-        "There is already a meet called “Demo Meet 2” on 18 Apr. "
+        "There is already a meet called “Demo  Meet 2” on 18 Apr. "
         '<a href="/meets/2">Open it</a>' in response.text
     )
     assert values(response.text) == {
@@ -120,7 +154,6 @@ def test_editing_shows_the_meet(fake, web):
     assert "<h1>Edit meet</h1>" in html
     assert values(html) == {"name": "Demo Meet 2", "date": "2026-04-18", "location": "Demo Stadium"}
     assert 'action="/meets/2/edit"' in html
-    assert 'class="button secondary" href="/meets/2">Cancel</a>' in html
     assert ">Save</button>" in html
     meet(fake, 2).update(Date=None, Location=None)
     assert values(web.get("/meets/2/edit").text) == {
@@ -264,3 +297,15 @@ def test_names_are_escaped(fake, web):
     response = web.post("/meets/new", data={"name": '"><b>m</b>', "date": "2026-04-18"})
     assert "<b>" not in response.text
     assert "“&#34;&gt;&lt;b&gt;M&lt;/b&gt;”" in response.text
+
+
+def test_a_saved_edit_goes_back_to_the_meet_behind_it(web):
+    with web.get("/static/app.js") as response:
+        script = response.text
+    # the meet the edit was opened from is loaded again, not added a second time
+    assert "info.responsePath === notes.back &&\n      history.length > 1" in script
+    assert (
+        "event.detail.shouldSwap = false;\n      goingUp = true;\n      history.back();" in script
+    )
+    # a page replacing the one noted as behind it has nothing known behind it
+    assert "pending = path === notes.back ? {} : { back: notes.back };" in script

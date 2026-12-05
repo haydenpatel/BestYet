@@ -64,7 +64,11 @@ header, main {
 
 header { padding-top: max(16px, env(safe-area-inset-top)); }
 main { flex: 1; padding-bottom: 24px; }
-h1 { margin: 0 0 12px; font-size: 1.5rem; line-height: 1.2; }
+h1 { margin: 0; font-size: 1.5rem; line-height: 1.2; }
+
+/* The heading, with a page's own button (+ New on Meets) on its right. */
+.title { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 12px; }
+.button.small { flex: none; padding: 4px 16px; }
 .note { color: var(--muted); }
 
 /* Personal bests: a card per category, two lines per best. A long event name wraps beside the
@@ -162,8 +166,6 @@ header .meet-detail { margin: -8px 0 12px; }
   font-weight: 600;
   text-decoration: none;
 }
-
-.new { margin: 0 0 16px; }
 
 /* New and Edit meet: one field per row, labels above, full width. */
 .form { display: flex; flex-direction: column; gap: 16px; }

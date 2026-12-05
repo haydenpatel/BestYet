@@ -77,11 +77,12 @@ def create_app(
             abort(404)
         return meet
 
-    def form_page(form, meet_id=None, status=200, problem=None):
+    def form_page(form, all_meets, meet_id=None, status=200, problem=None):
         page = render_template(
             "meet_form.html",
             form=form,
             meet_id=meet_id,
+            locations=meet_form.locations(all_meets),
             problem=problem,
             today=dates.today(config.tz),
         )
@@ -91,20 +92,21 @@ def create_app(
         """Check and save a sent form, then open the meet; or show the form again as sent."""
         data = current_data()
         form = meet_form.MeetForm.sent(request.form)
+        all_meets = []  # no suggestions if Grist could not be read
         try:
             all_meets = data.meets()
             if meet_id is not None:
                 find_meet(meet_id, all_meets)
             day = form.check(all_meets, meet_id)
             if day is None:
-                return form_page(form, meet_id, 422)
+                return form_page(form, all_meets, meet_id, 422)
             if meet_id is not None:
                 data.update_meet(meet_id, form.name, day, form.location)
             else:
                 meet_id = data.add_meet(form.name, day, form.location)
         except GristError as e:
             app.logger.warning("Grist request failed (status %s, %s)", e.status, e.cause or "http")
-            return form_page(form, meet_id, 502, errors.grist_message(e, config))
+            return form_page(form, all_meets, meet_id, 502, errors.grist_message(e, config))
         return redirect(url_for("meet_detail", meet_id=meet_id), 303)
 
     @app.get("/")
@@ -138,7 +140,7 @@ def create_app(
 
     @app.get("/meets/new")
     def new_meet():
-        return form_page(meet_form.new(current_data().meets(), dates.today(config.tz)))
+        return form_page(meet_form.new(dates.today(config.tz)), current_data().meets())
 
     @app.post("/meets/new")
     def add_meet():
@@ -146,8 +148,9 @@ def create_app(
 
     @app.get("/meets/<int:meet_id>/edit")
     def edit_meet(meet_id: int):
-        meet = find_meet(meet_id, current_data().meets())
-        return form_page(meet_form.MeetForm.of(meet), meet_id)
+        all_meets = current_data().meets()
+        meet = find_meet(meet_id, all_meets)
+        return form_page(meet_form.MeetForm.of(meet), all_meets, meet_id)
 
     @app.post("/meets/<int:meet_id>/edit")
     def update_meet(meet_id: int):

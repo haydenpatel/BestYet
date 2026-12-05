@@ -39,8 +39,8 @@
     }, 200);
   });
 
-  // Set while going up to the page behind by Back (a [data-up] link, below), until a page is
-  // shown or left.
+  // Set while going back to the page behind (a [data-up] link or a saved edit, below), until a
+  // page is shown or left.
   var goingUp = false;
   function stopGoingUp() {
     goingUp = false;
@@ -143,9 +143,10 @@
         event.preventDefault(); // dimmed: also for the keyboard
         event.stopImmediatePropagation();
       } else if (control.matches("[data-up]") && !event.metaKey && !event.ctrlKey) {
-        // Up to the page behind: the same as Back, when the notes say it is Meets and there is an
-        // entry to go back to (not after a relaunch, say). Otherwise htmx loads it in place of
-        // this one (hx-replace-url), so Back from there never returns here.
+        // Up to the page behind: the same as Back, when the notes say it is the page the link
+        // leads to (Meets, or the meet a form was opened from) and there is an entry to go back to
+        // (not after a relaunch, say). Otherwise htmx loads it in place of this one
+        // (hx-replace-url), so Back from there never returns here.
         if (goingUp) {
           event.preventDefault(); // a second tap would go on past it
           event.stopImmediatePropagation();
@@ -224,10 +225,25 @@
   document.addEventListener("htmx:sendError", failed);
   document.addEventListener("htmx:timeout", failed);
 
+  // A saved form that opens the page behind it (an edit opened from its meet) goes back to that
+  // entry, which loads again (popstate, above), rather than adding a second copy of it.
   // Error pages are swapped in like any other. A response that is not one of the app's pages has
   // nothing to swap in, so the browser loads it; for a form, that would lose what was typed, so it
   // counts as a failed send.
   document.addEventListener("htmx:beforeSwap", function (event) {
+    var info = event.detail.pathInfo;
+    if (
+      sending(event.detail) &&
+      event.detail.xhr.status === 200 &&
+      info.responsePath !== info.finalRequestPath && // the form was saved: it was sent on
+      info.responsePath === notes.back &&
+      history.length > 1
+    ) {
+      event.detail.shouldSwap = false;
+      goingUp = true;
+      history.back();
+      return;
+    }
     if (event.detail.serverResponse.indexOf('id="page"') === -1) {
       event.detail.shouldSwap = false;
       if (sending(event.detail)) failed(event);
@@ -243,9 +259,10 @@
     if (first || path === location.pathname + location.search) {
       event.detail.history.type = "replace";
     }
-    // A replaced entry keeps the page behind it. One left behind keeps how far it was scrolled.
+    // A replaced entry keeps the page behind it, unless that is the page replacing it. One left
+    // behind keeps how far it was scrolled.
     if (event.detail.history.type === "replace") {
-      pending = { back: notes.back };
+      pending = path === notes.back ? {} : { back: notes.back };
     } else {
       note({ back: notes.back, scroll: window.scrollY });
       pending = { back: location.pathname + location.search };

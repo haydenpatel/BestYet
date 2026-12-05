@@ -7,8 +7,8 @@
   <title>{% block title %}BestYet{% endblock %}</title>
   {# htmx: no eval, this server only, and nothing of a page is kept, so Back and Forward load it
      again from the server rather than show old results. Error pages are swapped in like any other.
-     A load is given up after 10 s, though a Grist call may wait 15 s: loading a page only
-     reads. A form, which writes, waits longer (meet_form.html). #}
+     A load is given up after 10 s; a page may make more than one Grist call, each given up after
+     5 s. A form, which writes, waits longer (meet_form.html). #}
   <meta name="htmx-config" content='{
     "allowEval": false,
     "selfRequestsOnly": true,
@@ -40,7 +40,11 @@
   <div id="page">
     <header>
       {% block back %}{% endblock %}
-      <h1>{% block heading %}BestYet{% endblock %}</h1>
+      {# The heading, with a page's own button (if any) on its right. #}
+      <div class="title">
+        <h1>{% block heading %}BestYet{% endblock %}</h1>
+        {% block action %}{% endblock %}
+      </div>
       {% block subheading %}{% endblock %}
     </header>
     <main>

@@ -247,3 +247,8 @@ def test_timeout_redirect_and_bad_reply_causes():
     )
     assert failing(make(lambda r: httpx.Response(200, text="<html>"))[0]).cause == "invalid_json"
     assert failing(make(lambda r: httpx.Response(401, json={"error": "no"}))[0]).cause is None
+
+
+def test_a_call_is_given_up_after_5_s():
+    client = make(lambda r: httpx.Response(200))[0]
+    assert client._http.timeout == httpx.Timeout(5.0)

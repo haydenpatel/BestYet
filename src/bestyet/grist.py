@@ -10,7 +10,7 @@ import httpx
 
 from bestyet.config import Secret
 
-DEFAULT_TIMEOUT = 15.0
+DEFAULT_TIMEOUT = 5.0  # per call; the app's pages give up after 10 s, its forms after 20 s
 
 
 def _q(value: object) -> str:
