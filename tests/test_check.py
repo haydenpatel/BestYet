@@ -10,12 +10,17 @@ from bestyet.check import (
     has_page,
     page_names,
     require_contract,
+    review_document,
 )
 from bestyet.config import Config
 from bestyet.grist import GristClient
 from bestyet.init_grist import main
 
 CONFIG = Config.from_env(ENV)
+SUGGESTION = (
+    "Results.Meet shows Meets.Name. The contract now uses Label: in Grist, set the "
+    'column\'s "Show column" to Label.'
+)
 
 
 def initialised():
@@ -125,6 +130,31 @@ def test_best_meet_must_show_meet_names():
     fake = initialised()
     del fake.tables[schema.SUMMARY.id]["BestMeet"]["visibleCol"]
     assert differences(fake) == [f"{schema.SUMMARY.id}.BestMeet should show Meets.Name"]
+
+
+def show_meet_name(fake):
+    """An older document: the meet picker shows Meets.Name."""
+    fake.tables["Results"]["Meet"]["visibleCol"] = fake.ref("Meets", "Name")
+
+
+def test_meet_picker_showing_the_name_passes_with_a_suggestion():
+    fake = initialised()
+    show_meet_name(fake)
+    assert differences(fake) == []
+    with GristClient(BASE, DOC, CONFIG.grist_api_key, transport=fake.transport) as client:
+        assert review_document(client) == ([], [SUGGESTION])
+
+
+def test_meet_picker_showing_another_column_is_a_difference():
+    fake = initialised()
+    fake.tables["Results"]["Meet"]["visibleCol"] = fake.ref("Meets", "Location")
+    assert differences(fake) == ["Results.Meet should show Meets.Label"]
+
+
+def test_missing_meet_label_is_named():
+    fake = initialised()
+    del fake.tables["Meets"]["Label"]
+    assert differences(fake) == ["Meets: column 'Label' is missing"]
 
 
 def test_raw_data_view_is_not_a_page():
@@ -241,6 +271,24 @@ def test_cli_check_lists_every_difference_and_fails(capsys):
     assert fake.writes == []
 
 
+def test_cli_check_prints_the_suggestion_and_passes(capsys):
+    fake = initialised()
+    show_meet_name(fake)
+    assert main(["--check"], ENV, fake.transport) == 0
+    out = capsys.readouterr().out
+    assert "no differences" in out
+    assert f"Suggestion: {SUGGESTION}" in out
+
+
+def test_cli_check_prints_the_suggestion_with_differences(capsys):
+    fake = initialised()
+    show_meet_name(fake)
+    del fake.tables["Results"]["Mark"]
+    assert main(["--check"], ENV, fake.transport) == 1
+    out = capsys.readouterr().out
+    assert "1 difference" in out and f"Suggestion: {SUGGESTION}" in out
+
+
 @pytest.mark.parametrize(
     "flag",
     [["--create", "--workspace", "Work"], ["--dry-run"], ["--yes"], ["--allow-existing-tables"]],
@@ -282,6 +330,21 @@ def test_require_contract_raises_with_all_differences():
 def test_app_starts_on_a_matching_document():
     app = create_app(CONFIG, transport=initialised().transport)
     assert app.test_client().get("/health").status_code == 200
+
+
+def test_app_starts_with_the_meet_name_picker_and_logs_the_suggestion(caplog):
+    fake = initialised()
+    show_meet_name(fake)
+    fake.writes.clear()
+    app = create_app(CONFIG, transport=fake.transport)
+    assert app.test_client().get("/health").status_code == 200
+    assert f"Suggestion: {SUGGESTION}" in caplog.messages
+    assert fake.writes == []
+
+
+def test_app_logs_no_suggestion_on_a_current_document(caplog):
+    create_app(CONFIG, transport=initialised().transport)
+    assert not [m for m in caplog.messages if m.startswith("Suggestion")]
 
 
 def test_app_refuses_to_start_on_a_mismatch():

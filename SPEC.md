@@ -53,10 +53,11 @@ Table and column ids are case sensitive. At startup, read the schema from `GET /
 - The default event list is opt-in (`--seed-events` in the init script), not loaded by default. It assigns Sprints (60m to 400m), Middle distance (800m, 1500m, 3000m), Hurdles (80m Hurdles, 100m Hurdles), Jumps (Long Jump, High Jump, Triple Jump) and Throws (Shot Put, Discus, Javelin, Turbo Javelin, Vortex). An existing event keeps its category.
 
 ### Meets
-- `Name` (Text, unique, for example "Club night 12 Nov 2025")
+- `Name` (Text, unique, for example "Club night")
 - `Date` (Date)
 - `Location` (Text)
 - `ResultCount` (Int, formula, read only): the number of results in the meet.
+- `Label` (Text, formula, read only): the name and date, for example "Club night · 19 Nov 2025" (just the name when there is no date). Grist's meet picker shows it, so meets with the same name can be told apart. The app shows `Name`.
 
 ### Implements (lookup table)
 - `Event` (Ref to Events), `Grade` (Choice), `Division` (Choice), `Weight` (Text, for example "500g", "1.500kg").
@@ -89,7 +90,7 @@ Computed by Grist, read only (never write these):
 Grist keeps a summary table only while a view section uses it. The contract therefore also includes a page named `Personal Bests` (the desktop view of personal bests) that shows the summary table. Do not delete the page.
 
 ### Ref columns show names
-`Results.Athlete`, `Results.Event`, `Results.Meet` and `Implements.Event` show the target's `Name`, not the row id (Grist `visibleCol`), and so do the summary table's Athlete, Event and `BestMeet` columns.
+`Results.Athlete`, `Results.Event` and `Implements.Event` show the target's `Name`, not the row id (Grist `visibleCol`), and so do the summary table's Athlete, Event and `BestMeet` columns. `Results.Meet` shows `Meets.Label`. A document whose `Results.Meet` still shows `Meets.Name` passes the check: the app (at startup) and `--check` suggest switching it in Grist, and the init script leaves it as it is.
 
 ### Reference formulas (to recreate the schema in a fresh document)
 
@@ -125,6 +126,13 @@ return all(not r.Date or r.Date >= $Date for r in tied)
 ```
 
 `Meets.ResultCount` (regular formula, Int): `len(Results.lookupRecords(Meet=$id))`
+
+`Meets.Label` (regular formula, Text):
+```python
+if not $Date:
+  return $Name
+return "%s · %d %s" % ($Name, $Date.day, $Date.strftime("%b %Y"))
+```
 
 `Results.Grade` (trigger formula, recalculate when `Athlete` changes): `$Athlete.Grade`
 
@@ -214,7 +222,7 @@ Requirements:
 - Guided mode: run with no options in a terminal, it asks for what it needs (the document, or the workspace and name for a new one), shows the plan and asks before changing anything. Options skip the questions (it still asks for a value that is missing, such as `--create` without `--workspace`). It never prompts without a terminal or with `--check`.
 - Uses Grist's REST API only, with the same `GRIST_URL` and `GRIST_API_KEY` settings as the app.
 - Can create a new empty document in a given workspace (for example `--create --workspace <id-or-name> --name "..."`), or set up an existing empty document given by `GRIST_DOC_ID`.
-- Creates the tables, columns, Choice lists, Ref links, the computed and trigger formulas from "Reference formulas", column labels where the contract names one (`Athletes.Division`: "Default division"; the check matches on column id only), and the PB summary table with its `Best` column. The summary table is created through a view section on the `Personal Bests` page, only if that page is missing; an existing page is never changed. Page names match ignoring case and surrounding spaces, so an existing `Personal bests` page counts (here, in `--check` and in the startup check). It sets `visibleCol` on the Ref columns listed under "Ref columns show names" only where it is unset, and creates no other pages or forms (the other pages are Grist's own raw-data views).
+- Creates the tables, columns, Choice lists, Ref links, the computed and trigger formulas from "Reference formulas", column labels where the contract names one (`Athletes.Division`: "Default division"; the check matches on column id only), and the PB summary table with its `Best` column. The summary table is created through a view section on the `Personal Bests` page, only if that page is missing; an existing page is never changed. Page names match ignoring case and surrounding spaces, so an existing `Personal bests` page counts (here, in `--check` and in the startup check). It sets `visibleCol` on the Ref columns listed under "Ref columns show names" (`Results.Meet` to `Meets.Label`) only where it is unset, and creates no other pages or forms (the other pages are Grist's own raw-data views).
 - Optionally seeds the Events table (`--seed-events`, the default event list with each event's category) and the Implements table (`--seed-implements`, sample weights by grade and division). Both are opt-in, so a user can end up with empty tables. Each seed adds only the events it needs: `--seed-implements` the events its rows use (Discus and Shot Put), `--demo-data` the events its results and those implements use. Existing rows (including their category) are never changed or duplicated.
 - Optional `--demo-data`: loads a few fictional athletes, meets and results so the app has something to show. It is a plan step like the others and also seeds the Implements and the events it needs. The demo data must be obviously fake. It only loads into a document whose Athletes, Meets and Results tables are all empty (or one the script has just created), and otherwise refuses. This protects real data without restricting what the document is called.
 - `--create` never creates a second document with the same name in a workspace: in a terminal it asks whether to use the existing one instead, and without a terminal (or with `--yes`) it refuses.

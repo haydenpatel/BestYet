@@ -2,15 +2,20 @@
 
 Read-only. Used by ``bestyet-init --check`` and by the app at startup, so both fail on the
 same things. Differences are plain sentences that name the table, column or page.
+Suggestions are not differences: they name a setting an earlier contract used, which still
+passes, and how to switch it in Grist. Nothing changes it for the owner.
 
 A table or column whose id differs only in case counts as a difference (Grist ids are case
 sensitive in the contract). Tables that are not part of the contract are ignored.
 """
 
+import logging
 from collections.abc import Collection, Iterable, Mapping
 
 from bestyet import schema
 from bestyet.grist import GristClient
+
+log = logging.getLogger(__name__)
 
 
 class ContractError(Exception):
@@ -68,9 +73,17 @@ def _column_differences(
                 names = " or ".join(column.recalc_deps)
                 out.append(f"{name} should recalculate when {names} changes")
     if column.visible_col and column.ref_table:
-        want_ref = refs.get(column.ref_table, {}).get(column.visible_col)
-        if want_ref is not None and fields.get("visibleCol") != want_ref:
+        target = refs.get(column.ref_table, {})
+        want_ref = target.get(column.visible_col)
+        have = fields.get("visibleCol")
+        if want_ref is not None and have != want_ref and not _shows_old(column, have, target):
             out.append(f"{name} should show {column.ref_table}.{column.visible_col}")
+
+
+def _shows_old(column: schema.Column, have: object, target: Mapping[str, int]) -> bool:
+    """Whether the column shows the target column an earlier contract used."""
+    old = column.old_visible_col
+    return bool(old) and old in target and have == target[old]
 
 
 def find_differences(
@@ -144,6 +157,25 @@ def find_differences(
     return out
 
 
+def find_suggestions(columns: Mapping[str, Mapping[str, Mapping]]) -> list[str]:
+    """Pure: Ref columns that still show the target column an earlier contract used.
+    `columns` is as for `find_differences`."""
+    out = []
+    refs = {t: {c: f.get("colRef") for c, f in cols.items()} for t, cols in columns.items()}
+    for table in schema.TABLES:
+        cols = columns.get(table.id, {})
+        for c in table.columns:
+            if c.id in cols and c.ref_table:
+                target = refs.get(c.ref_table, {})
+                if _shows_old(c, cols[c.id].get("visibleCol"), target):
+                    out.append(
+                        f"{table.id}.{c.id} shows {c.ref_table}.{c.old_visible_col}. "
+                        f"The contract now uses {c.visible_col}: in Grist, set the column's "
+                        f'"Show column" to {c.visible_col}.'
+                    )
+    return out
+
+
 def has_page(pages: Iterable[str], name: str) -> bool:
     """Whether a page called `name` exists: case and surrounding spaces do not matter."""
     wanted = name.strip().casefold()
@@ -156,8 +188,8 @@ def page_names(client: GristClient) -> list[str]:
     return [f["name"] for f in views if f.get("type") != "raw_data" and f.get("name") is not None]
 
 
-def check_document(client: GristClient) -> list[str]:
-    """Read the document (GET only) and return every difference from the contract."""
+def review_document(client: GristClient) -> tuple[list[str], list[str]]:
+    """Read the document (GET only) and return (differences, suggestions)."""
     tables = client.tables()
     wanted = {t.id.lower() for t in schema.TABLES} | {schema.SUMMARY.id.lower()}
     columns = {
@@ -165,10 +197,20 @@ def check_document(client: GristClient) -> list[str]:
         for t in tables
         if t["id"].lower() in wanted
     }
-    return find_differences(tables, columns, page_names(client))
+    return find_differences(tables, columns, page_names(client)), find_suggestions(columns)
 
 
-def require_contract(client: GristClient) -> None:
-    """Raise ContractError unless the document matches the contract."""
-    if differences := check_document(client):
+def check_document(client: GristClient) -> list[str]:
+    """Read the document (GET only) and return every difference from the contract."""
+    return review_document(client)[0]
+
+
+def require_contract(client: GristClient) -> list[str]:
+    """Raise ContractError unless the document matches the contract. Log each suggestion as a
+    warning (the app still starts) and return them."""
+    differences, suggestions = review_document(client)
+    if differences:
         raise ContractError(differences)
+    for s in suggestions:
+        log.warning("Suggestion: %s", s)
+    return suggestions

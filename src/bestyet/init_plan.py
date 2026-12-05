@@ -7,7 +7,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from bestyet import schema
-from bestyet.check import has_page
+from bestyet.check import find_suggestions, has_page
 from bestyet.init_steps import (
     AddColumns,
     CreateSummaryPage,
@@ -28,6 +28,7 @@ class Plan:
     steps: list[Step] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)  # reported, never acted on
     conflicts: list[str] = field(default_factory=list)  # case-only id clashes: the run fails
+    suggestions: list[str] = field(default_factory=list)  # an earlier contract's setting: kept
 
 
 def _is_plain(column: schema.Column) -> bool:
@@ -86,7 +87,7 @@ def build_plan(
     needs; `demo_data` adds its step last and the caller checks the tables are empty. Ids are
     matched ignoring case: a case-only difference is a conflict for the owner to fix in Grist.
     """
-    plan = Plan()
+    plan = Plan(suggestions=find_suggestions(actual))
     tables = {t.lower(): t for t in actual}
     formula_steps: list[Step] = []
     visible_steps: list[Step] = []

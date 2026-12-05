@@ -360,7 +360,8 @@ def _new_document_groups(plan: Plan, new_doc: tuple[str, str]) -> list[tuple[str
 
 
 def _show_plan(plan: Plan, new_doc: tuple[str, str] | None, args: argparse.Namespace, out) -> bool:
-    """Print notes, conflicts and the whole plan. Returns False when there is nothing to do."""
+    """Print notes, conflicts, suggestions and the whole plan. Returns False when there is
+    nothing to do."""
     if plan.notes:
         _print_bullets(
             "Left as is (differs from the contract; this script never changes existing columns):",
@@ -373,6 +374,8 @@ def _show_plan(plan: Plan, new_doc: tuple[str, str] | None, args: argparse.Names
             plan.conflicts,
             out,
         )
+    if plan.suggestions:
+        _print_bullets("Suggested (this script leaves it as is):", plan.suggestions, out)
     if not new_doc and not plan.steps:
         print(
             ("\n" if args.guided else "")

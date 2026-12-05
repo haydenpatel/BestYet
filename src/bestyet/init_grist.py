@@ -7,7 +7,8 @@ never drops, renames, retypes or overwrites; the one exception is Grist's own em
 table in a document this run created (``remove_default_table``). The plan is printed first and
 applied after confirmation (``--yes`` skips the prompt; without a terminal ``--yes`` or
 ``--dry-run`` is required). ``--check`` instead reads the document (GET only), reports every
-difference from the contract (``bestyet.check``) and exits non-zero on any.
+difference from the contract (``bestyet.check``) and exits non-zero on any; suggestions are
+printed but never fail it.
 
 Seed rows are opt-in plan steps: ``--seed-events``, ``--seed-implements`` (which adds only the
 events its rows use) and ``--demo-data`` (the last step; refused unless Athletes, Meets and
@@ -31,7 +32,7 @@ from dataclasses import replace
 
 import httpx
 
-from bestyet.check import FIX_HINT, check_document, format_differences, page_names
+from bestyet.check import FIX_HINT, format_differences, page_names, review_document
 from bestyet.config import Config, ConfigError
 from bestyet.grist import GristClient, GristError
 from bestyet.init_errors import ErrorReport, InitError, Interrupted, _explaining, explain
@@ -200,15 +201,19 @@ def run(
 
     if args.check:
         with _explaining(config, "document"), client_for(config.grist_doc_id) as client:
-            differences = check_document(client)
+            differences, suggestions = review_document(client)
         if differences:
             print(format_differences(differences), file=out)
             print(FIX_HINT, file=out)
+        else:
+            print("The document matches the BestYet contract: no differences.", file=out)
+        for s in suggestions:  # not differences: they never fail the check
+            print(f"Suggestion: {s}", file=out)
+        if differences:
             n = len(differences)
             raise InitError(
                 f"the document has {n} difference{'' if n == 1 else 's'} from the contract"
             )
-        print("The document matches the BestYet contract: no differences.", file=out)
         return
 
     if not args.create:

@@ -35,7 +35,9 @@ class Column:
     is_formula: bool = False  # True: regular formula column; False with a formula: trigger
     recalc_when: int | None = None
     recalc_deps: tuple[str, ...] | None = None
-    visible_col: str | None = None  # Ref columns: id of the target column shown (its name)
+    visible_col: str | None = None  # Ref columns: id of the target column shown
+    # An earlier contract's `visible_col`: still accepted, with a suggestion to switch in Grist.
+    old_visible_col: str | None = None
     label: str | None = None  # column label the init script sets; None: Grist uses the id
 
 
@@ -78,6 +80,12 @@ return $Value == best"""
 DATE_FORMULA = "$Meet.Date"
 
 RESULT_COUNT_FORMULA = "len(Results.lookupRecords(Meet=$id))"
+
+# What Grist's meet picker shows: the name and date, so meets with the same name differ.
+LABEL_FORMULA = """\
+if not $Date:
+  return $Name
+return "%s · %d %s" % ($Name, $Date.day, $Date.strftime("%b %Y"))"""
 
 IS_NEW_PB_FORMULA = """\
 latest = max((r.Date for r in Results.all if r.Date), default=None)
@@ -149,6 +157,7 @@ TABLES = (
             Column("Date", "Date"),
             Column("Location", "Text"),
             Column("ResultCount", "Int", formula=RESULT_COUNT_FORMULA, is_formula=True),
+            Column("Label", "Text", formula=LABEL_FORMULA, is_formula=True),
         ),
     ),
     Table(
@@ -165,7 +174,9 @@ TABLES = (
         (
             Column("Athlete", "Ref:Athletes", ref_table="Athletes", visible_col="Name"),
             Column("Event", "Ref:Events", ref_table="Events", visible_col="Name"),
-            Column("Meet", "Ref:Meets", ref_table="Meets", visible_col="Name"),
+            Column(
+                "Meet", "Ref:Meets", ref_table="Meets", visible_col="Label", old_visible_col="Name"
+            ),
             Column("Mark", "Text"),
             Column("Place", "Int"),
             Column(
