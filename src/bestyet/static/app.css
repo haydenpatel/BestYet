@@ -122,6 +122,25 @@ h1 { margin: 0 0 12px; font-size: 1.5rem; line-height: 1.2; }
   font-weight: 700;
 }
 
+/* Grist's IsPB without IsNewPB: the same size, outlined. */
+.badge.pb { background: transparent; color: var(--text); box-shadow: inset 0 0 0 2px var(--line); }
+
+/* A meet on the Meets screen: the whole row opens it. */
+.row-link { display: block; margin: -10px -12px; padding: 10px 12px; color: inherit; text-decoration: none; }
+
+/* Meet detail: back to Meets above the name, the date and location under it. */
+.back {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  margin-top: -12px;
+  color: var(--tab-active);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+header .meet-detail { margin: -8px 0 12px; }
+
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 
 .chip, .button {
@@ -292,4 +311,4 @@ h1 { margin: 0 0 12px; font-size: 1.5rem; line-height: 1.2; }
 a { -webkit-tap-highlight-color: transparent; }
 a:active { opacity: 0.7; }
 a:focus-visible, select:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-.tabs a:focus-visible { outline-offset: -4px; }
+.tabs a:focus-visible, .row-link:focus-visible { outline-offset: -4px; }

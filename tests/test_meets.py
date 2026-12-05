@@ -96,11 +96,11 @@ def test_no_meets(fake, web):
     assert 'class="card"' not in html
 
 
-def test_one_flat_card_of_plain_rows_with_no_switcher(web):
+def test_one_flat_card_of_rows_that_open_the_meet_with_no_switcher(web):
     html = web.get("/meets").text
     main = html[html.index("<main>") : html.index("</main>")]
     assert main.count('class="card"') == 1
-    assert "<a " not in main
+    assert re.findall(r'<li><a class="row-link" href="([^"]*)">', main) == ["/meets/2", "/meets/1"]
     assert "data-athlete-chips" not in html
 
 
