@@ -182,7 +182,7 @@ return min(dated, key=lambda r: r.Date).Meet if dated else tied[0].Meet
 2. **Meets**
    - Newest first, showing name, date, location and result count (`ResultCount`).
    - Tabs "Personal Bests" and "Meets"; the list is at `/meets`. All meets, in one flat card: no athlete switcher, year headings or paging.
-   - Two lines per meet: name with the count on the right, then date and location. Dates as on Personal Bests.
+   - Two lines per meet: name with the count on the right (under the name, still on the right, when they do not fit side by side), then date and location. Dates as on Personal Bests.
    - Order: by date, future meets included as they are, so at the top. Meets with no date go last. Same date (or none): most recently added first.
    - Count: "5 results", "1 result" or "No results"; left out when the cell is empty or an error.
    - A missing date or location is left out. A meet with a blank name is hidden. With nothing to show: "No meets yet. Add them in Grist." Rows are not tappable until meet detail exists.
