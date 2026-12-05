@@ -6,7 +6,7 @@ import pytest
 from fake_grist import KEY
 
 from bestyet import dates
-from bestyet.grist import DEFAULT_TIMEOUT
+from bestyet.grist import REQUEST_TIMEOUT
 
 MEETS = "/api/docs/DOC_ID_HERE/tables/Meets/records"
 
@@ -61,10 +61,14 @@ def test_past_locations_are_suggested_once_each_most_recent_first(fake, web):
             "id": 5,
             "fields": {"Name": "C", "Date": dates.to_grist(date(2026, 5, 9)), "Location": "  "},
         },
+        {  # a meet with no name is not listed, but its location counts
+            "id": 6,
+            "fields": {"Name": " ", "Date": None, "Location": "Unnamed Track"},
+        },
     ]
     html = web.get("/meets/new").text
     assert 'value="" list="locations"' in html
-    assert suggested(html) == ["demo field", "Demo Stadium", "Undated Park"]
+    assert suggested(html) == ["demo field", "Demo Stadium", "Unnamed Track", "Undated Park"]
     assert suggested(web.get("/meets/2/edit").text) == suggested(html)
     fake.rows["Meets"] = []
     assert suggested(web.get("/meets/new").text) == []
@@ -191,8 +195,10 @@ def test_an_edited_meet_may_keep_its_name_and_date_but_not_take_anothers(fake, w
 
 @pytest.mark.parametrize("path", ["/meets/99/edit", "/meets/0/edit"])
 def test_an_unknown_meet_cannot_be_edited(fake, web, path):
-    assert web.get(path).status_code == 404
-    assert web.post(path, data={"name": "M", "date": "2026-11-01"}).status_code == 404
+    meet(fake, 1)["Name"] = " "  # hidden, so not editable either
+    for unknown in (path, "/meets/1/edit"):
+        assert web.get(unknown).status_code == 404
+        assert web.post(unknown, data={"name": "M", "date": "2026-11-01"}).status_code == 404
     assert fake.writes == []
 
 
@@ -263,7 +269,7 @@ def test_the_form_works_without_scripting_and_waits_longer_than_grist(web):
     assert 'hx-replace-url="true"' in form
     assert 'hx-disabled-elt="find button"' in form
     timeout = json.loads(re.search(r"hx-request='([^']*)'", form)[1])["timeout"]
-    assert timeout > DEFAULT_TIMEOUT * 1000
+    assert timeout > 2 * REQUEST_TIMEOUT * 1000  # a read, then the write
     assert re.search(r'<input id="name" name="name" value="" required', html)
     assert re.search(r'<input id="date" name="date" type="date" value="[^"]*" required', html)
 
@@ -303,9 +309,19 @@ def test_a_saved_edit_goes_back_to_the_meet_behind_it(web):
     with web.get("/static/app.js") as response:
         script = response.text
     # the meet the edit was opened from is loaded again, not added a second time
-    assert "info.responsePath === notes.back &&\n      history.length > 1" in script
+    assert "stepsBackTo(info.responsePath) === 1 // the page right behind" in script
     assert (
         "event.detail.shouldSwap = false;\n      goingUp = true;\n      history.back();" in script
     )
-    # a page replacing the one noted as behind it has nothing known behind it
-    assert "pending = path === notes.back ? {} : { back: notes.back };" in script
+    # a replaced entry keeps the pages behind it
+    assert "pending = { behind: notes.behind };" in script
+
+
+def test_going_up_steps_back_to_the_nearest_entry_however_far(web):
+    with web.get("/static/app.js") as response:
+        script = response.text
+    # Meets -> meet -> Edit meet: the Meets tab goes back two steps, so Back never lands on the meet
+    assert "var steps = behind().indexOf(path) + 1;" in script
+    assert "return steps && history.length > steps ? steps : 0;" in script
+    assert "history.go(-steps);" in script
+    assert "pending = { behind: trail.slice(0, MOST_BEHIND) };" in script

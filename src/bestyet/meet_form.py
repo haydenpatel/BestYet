@@ -68,7 +68,10 @@ def new(today: datetime.date) -> MeetForm:
 
 
 def locations(all_meets: Iterable[Meet]) -> list[str]:
-    """Past locations to suggest: each once (case does not count), in the Meets order."""
+    """Past locations to suggest: each once (case does not count), in the Meets order.
+
+    Meets with no name are not listed, but their locations count: pass them in too.
+    """
     seen: dict[str, str] = {}
     for m in meets.newest_first(all_meets):
         if m.location and (text := m.location.strip()):

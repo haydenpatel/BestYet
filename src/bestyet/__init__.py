@@ -10,7 +10,7 @@ from bestyet import dates, errors, marks, meet_form, meets, pbs
 from bestyet.check import FIX_HINT, ContractError, require_contract
 from bestyet.config import Config, ConfigError
 from bestyet.data import Data, Meet, current_data
-from bestyet.grist import GristClient, GristError
+from bestyet.grist import REQUEST_TIMEOUT, GristClient, GristError
 
 
 class StartupError(click.ClickException):
@@ -34,19 +34,25 @@ def create_app(
         config = config or Config.from_env()
     except ConfigError as e:
         raise StartupError(str(e)) from None
+    if verify:
+        # The check may wait as long as the init script; requests later give up sooner.
+        with GristClient(
+            config.grist_url, config.grist_doc_id, config.grist_api_key, transport=transport
+        ) as check:
+            try:
+                require_contract(check)
+            except ContractError as e:
+                raise StartupError(f"{e}\n{FIX_HINT}") from None
+            except GristError as e:
+                raise StartupError(f"Could not check the Grist document: {e}") from None
     # One client for the app's lifetime; it makes no request until it is used.
     client = GristClient(
-        config.grist_url, config.grist_doc_id, config.grist_api_key, transport=transport
+        config.grist_url,
+        config.grist_doc_id,
+        config.grist_api_key,
+        timeout=REQUEST_TIMEOUT,
+        transport=transport,
     )
-    try:
-        if verify:
-            require_contract(client)
-    except ContractError as e:
-        client.close()
-        raise StartupError(f"{e}\n{FIX_HINT}") from None
-    except GristError as e:
-        client.close()
-        raise StartupError(f"Could not check the Grist document: {e}") from None
 
     app = Flask(__name__)
     app.config["BESTYET"] = config
@@ -72,7 +78,8 @@ def create_app(
             abort(403, errors.OTHER_SITE)
 
     def find_meet(meet_id: int, all_meets: list[Meet]) -> Meet:
-        meet = next((m for m in all_meets if m.id == meet_id), None)
+        """The named meet with this id, else 404."""
+        meet = next((m for m in all_meets if m.id == meet_id and m.name), None)
         if meet is None:
             abort(404)
         return meet
@@ -94,10 +101,10 @@ def create_app(
         form = meet_form.MeetForm.sent(request.form)
         all_meets = []  # no suggestions if Grist could not be read
         try:
-            all_meets = data.meets()
+            all_meets = data.meets(unnamed=True)
             if meet_id is not None:
                 find_meet(meet_id, all_meets)
-            day = form.check(all_meets, meet_id)
+            day = form.check([m for m in all_meets if m.name], meet_id)
             if day is None:
                 return form_page(form, all_meets, meet_id, 422)
             if meet_id is not None:
@@ -140,7 +147,8 @@ def create_app(
 
     @app.get("/meets/new")
     def new_meet():
-        return form_page(meet_form.new(dates.today(config.tz)), current_data().meets())
+        all_meets = current_data().meets(unnamed=True)
+        return form_page(meet_form.new(dates.today(config.tz)), all_meets)
 
     @app.post("/meets/new")
     def add_meet():
@@ -148,7 +156,7 @@ def create_app(
 
     @app.get("/meets/<int:meet_id>/edit")
     def edit_meet(meet_id: int):
-        all_meets = current_data().meets()
+        all_meets = current_data().meets(unnamed=True)
         meet = find_meet(meet_id, all_meets)
         return form_page(meet_form.MeetForm.of(meet), all_meets, meet_id)
 

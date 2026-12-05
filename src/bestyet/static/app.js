@@ -8,15 +8,26 @@
   var chosen, timer;
   var leaving; // set while a tapped Reload waits to be painted
 
-  // Each history entry htmx makes notes the page behind it (`back`) and how far it is scrolled
-  // (`scroll`). The notes live in the entry's state, which outlasts the reload on Back and Forward
-  // (below). htmx overwrites an entry's state when it leaves or replaces it, so a copy is kept here
-  // to write back.
+  // Each history entry htmx makes notes the pages behind it, nearest first (`behind`, as far back
+  // as entries made by htmx go), and how far it is scrolled (`scroll`). The notes live in the
+  // entry's state, which outlasts the reload on Back and Forward (below). htmx overwrites an
+  // entry's state when it leaves or replaces it, so a copy is kept here to write back.
+  var MOST_BEHIND = 50; // as many entries as a browser keeps
   var notes = Object.assign({}, history.state);
   var pending; // the notes for the entry htmx is about to make
   function note(values) {
     notes = values;
     history.replaceState(Object.assign({ htmx: true }, values), "");
+  }
+  function behind() {
+    return notes.behind || [];
+  }
+
+  // How many steps back the nearest entry for `path` is, if it is still there; else 0. Not after a
+  // relaunch, say, when the notes outlast the entries.
+  function stepsBackTo(path) {
+    var steps = behind().indexOf(path) + 1;
+    return steps && history.length > steps ? steps : 0;
   }
 
   // Back or Forward to a page loaded by htmx puts it where it was scrolled (the reload below hands
@@ -35,7 +46,7 @@
   window.addEventListener("scroll", function () {
     clearTimeout(scrolled);
     scrolled = setTimeout(function () {
-      note({ back: notes.back, scroll: window.scrollY });
+      note({ behind: notes.behind, scroll: window.scrollY });
     }, 200);
   });
 
@@ -143,18 +154,18 @@
         event.preventDefault(); // dimmed: also for the keyboard
         event.stopImmediatePropagation();
       } else if (control.matches("[data-up]") && !event.metaKey && !event.ctrlKey) {
-        // Up to the page behind: the same as Back, when the notes say it is the page the link
-        // leads to (Meets, or the meet a form was opened from) and there is an entry to go back to
-        // (not after a relaunch, say). Otherwise htmx loads it in place of this one
-        // (hx-replace-url), so Back from there never returns here.
+        // Up to the page the link leads to (Meets, or the meet a form was opened from): back to
+        // its nearest entry, however far behind, as Back would go. Otherwise htmx loads it in
+        // place of this one (hx-replace-url), so Back from there never returns here.
+        var steps = stepsBackTo(control.getAttribute("href"));
         if (goingUp) {
           event.preventDefault(); // a second tap would go on past it
           event.stopImmediatePropagation();
-        } else if (notes.back === control.getAttribute("href") && history.length > 1) {
+        } else if (steps) {
           event.preventDefault();
           event.stopImmediatePropagation();
           goingUp = true;
-          history.back();
+          history.go(-steps);
         }
       }
     },
@@ -236,8 +247,7 @@
       sending(event.detail) &&
       event.detail.xhr.status === 200 &&
       info.responsePath !== info.finalRequestPath && // the form was saved: it was sent on
-      info.responsePath === notes.back &&
-      history.length > 1
+      stepsBackTo(info.responsePath) === 1 // the page right behind
     ) {
       event.detail.shouldSwap = false;
       goingUp = true;
@@ -259,13 +269,14 @@
     if (first || path === location.pathname + location.search) {
       event.detail.history.type = "replace";
     }
-    // A replaced entry keeps the page behind it, unless that is the page replacing it. One left
-    // behind keeps how far it was scrolled.
+    // A replaced entry keeps the pages behind it. One left behind keeps how far it was scrolled,
+    // and is behind the new one.
     if (event.detail.history.type === "replace") {
-      pending = path === notes.back ? {} : { back: notes.back };
+      pending = { behind: notes.behind };
     } else {
-      note({ back: notes.back, scroll: window.scrollY });
-      pending = { back: location.pathname + location.search };
+      note({ behind: notes.behind, scroll: window.scrollY });
+      var trail = [location.pathname + location.search].concat(behind());
+      pending = { behind: trail.slice(0, MOST_BEHIND) };
     }
   });
 

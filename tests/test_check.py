@@ -1,3 +1,4 @@
+import httpx
 import pytest
 from fake_grist import BASE, DOC, KEY, FakeGrist
 from init_helpers import ENV, run, source_files
@@ -282,6 +283,16 @@ def test_require_contract_raises_with_all_differences():
 def test_app_starts_on_a_matching_document():
     app = create_app(CONFIG, transport=initialised().transport)
     assert app.test_client().get("/health").status_code == 200
+
+
+def test_the_check_waits_15_s_a_call_and_requests_5_s(monkeypatch):
+    waits = []
+    monkeypatch.setattr(
+        "bestyet.require_contract", lambda client: waits.append(client._http.timeout)
+    )
+    app = create_app(CONFIG, transport=initialised().transport)
+    assert waits == [httpx.Timeout(15.0)]
+    assert app.extensions["bestyet_data"]._client._http.timeout == httpx.Timeout(5.0)
 
 
 def test_app_refuses_to_start_on_a_mismatch():
