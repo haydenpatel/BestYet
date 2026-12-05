@@ -126,7 +126,13 @@ h1 { margin: 0 0 12px; font-size: 1.5rem; line-height: 1.2; }
 .badge.pb { background: transparent; color: var(--text); box-shadow: inset 0 0 0 2px var(--line); }
 
 /* A meet on the Meets screen: the whole row opens it. */
-.row-link { display: block; margin: -10px -12px; padding: 10px 12px; color: inherit; text-decoration: none; }
+.row-link {
+  display: block;
+  margin: -10px -12px;
+  padding: 10px 12px;
+  color: inherit;
+  text-decoration: none;
+}
 
 /* Meet detail: back to Meets above the name, the date and location under it. */
 .back {
