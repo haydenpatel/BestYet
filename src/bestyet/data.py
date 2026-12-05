@@ -1,8 +1,10 @@
-"""Read-only access to the BestYet tables, with Ref ids resolved to names.
+"""Access to the BestYet tables, with Ref ids resolved to names.
 
 Grist owns the logic: `Value`, `Date`, `IsPB` and `IsNewPB` on Results, `ResultCount` on Meets
 and `Best`, `BestMeet` and `BestDate` on the PB summary table are read as Grist computed them,
 never recalculated here. A cell Grist could not compute, or an empty one, reads as None.
+Writes send raw inputs only (a meet's name, date and location; a result's athlete, event, meet,
+mark and place), never a computed column. A result can also be deleted.
 """
 
 import json
@@ -77,6 +79,9 @@ class PersonalBest:
     implement_key: str  # the cell exactly as Grist holds it: it groups on the untrimmed text
 
 
+RESULT_INPUTS = {"Athlete", "Event", "Meet", "Mark", "Place"}
+
+
 def _text(value: object) -> str | None:
     """A text cell trimmed as `Lookups` trims names, or None when it is blank or not text
     (such as a Grist error cell)."""
@@ -99,8 +104,12 @@ def _number(value: object) -> float | None:
     return float(value)
 
 
+def _meet_fields(name: str, day: date, location: str) -> dict:
+    return {"Name": name, "Date": dates.to_grist(day), "Location": location}
+
+
 class Data:
-    """The tables the screens show. Every method reads from Grist when called."""
+    """The tables the screens show. Every method reads from (or writes to) Grist when called."""
 
     def __init__(self, client: GristClient, lookups: Lookups | None = None):
         self._client = client
@@ -144,6 +153,36 @@ class Data:
             for r in self._client.records("Meets")
             if (name := _text((f := r["fields"]).get("Name")))
         ]
+
+    def add_meet(self, name: str, day: date, location: str) -> int:
+        """Add a meet. Returns its row id."""
+        return self._client.add("Meets", [_meet_fields(name, day, location)])[0]
+
+    def update_meet(self, meet_id: int, name: str, day: date, location: str) -> None:
+        self._client.patch("Meets", [{"id": meet_id, "fields": _meet_fields(name, day, location)}])
+
+    def add_result(
+        self, meet_id: int, athlete_id: int, event_id: int, mark: str, place: int | None
+    ) -> int:
+        """Add a result. Returns its row id.
+
+        Athlete and Event go in the same call, so Grist's trigger formulas fill in Grade,
+        Division and Implement. An empty place is left out."""
+        fields = {"Athlete": athlete_id, "Event": event_id, "Meet": meet_id, "Mark": mark}
+        if place is not None:
+            fields["Place"] = place
+        return self._client.add("Results", [fields])[0]
+
+    def update_result(self, result_id: int, fields: dict) -> None:
+        """Change a result's raw inputs: `fields` holds some of Athlete, Event, Meet, Mark and
+        Place (None empties it). A new Athlete makes Grist recompute Grade and Division, and a
+        new Event the Implement."""
+        if set(fields) - RESULT_INPUTS:
+            raise ValueError(f"Not a raw input of Results: {sorted(set(fields) - RESULT_INPUTS)}")
+        self._client.patch("Results", [{"id": result_id, "fields": fields}])
+
+    def delete_result(self, result_id: int) -> None:
+        self._client.delete("Results", [result_id])
 
     def results(self) -> list[Result]:
         self._lookups.invalidate()  # names as they are now, not as cached up to 30 s ago

@@ -1,4 +1,4 @@
-"""A small in-memory fake of the Grist REST endpoints the init script uses."""
+"""A small in-memory fake of the Grist REST endpoints the init script and the app use."""
 
 import json
 import re
@@ -106,6 +106,12 @@ class FakeGrist:
                 200,
                 json={"records": [{"id": i, "fields": {"name": n}} for i, n in self.views.items()]},
             )
+        if (m := re.fullmatch(r"tables/([^/]+)/data/delete", rest)) and method == "POST":
+            rows = self.rows.get(m[1], [])
+            if any(i not in {x["id"] for x in rows} for i in body):
+                return httpx.Response(400, json={"error": "no such row"})
+            self.rows[m[1]] = [x for x in rows if x["id"] not in body]
+            return httpx.Response(200)
         if m := re.fullmatch(r"tables/([^/]+)/records", rest):
             if m[1] not in self.tables:
                 return httpx.Response(404, json={"error": "not found"})
@@ -116,6 +122,13 @@ class FakeGrist:
                     rows.append({"id": max((x["id"] for x in rows), default=0) + 1, **r})
                     added.append({"id": rows[-1]["id"]})
                 return httpx.Response(200, json={"records": added})
+            if method == "PATCH":
+                rows = {x["id"]: x for x in self.rows.get(m[1], [])}
+                if any(r["id"] not in rows for r in body["records"]):
+                    return httpx.Response(404, json={"error": "no such row"})
+                for r in body["records"]:
+                    rows[r["id"]]["fields"] = {**rows[r["id"]]["fields"], **r["fields"]}
+                return httpx.Response(200)
             if method != "GET":
                 return httpx.Response(404, json={"error": "not found"})
             return httpx.Response(200, json={"records": list(self.rows.get(m[1], []))})

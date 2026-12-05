@@ -1,0 +1,57 @@
+{# Fields that Add result and Edit result share. `focus` names the field to focus: the first one
+   with an error, or the mark after a warning. #}
+
+{# The event picker: groups from result_form.event_groups. An event in Recent and in its category
+   is selected once. #}
+{% macro event_field(form, event_groups, focus) %}
+<div class="field">
+  <label for="event">Event</label>
+  <select id="event" name="event" required
+    {%- if form.errors.event %} aria-invalid="true" aria-describedby="event-error"{% endif %}
+    {%- if focus == "event" %} autofocus{% endif %}>
+    <option value=""{% if not form.event %} selected{% endif %} disabled>Choose an event</option>
+    {% set chosen = namespace(done=false) %}
+    {% for label, group in event_groups %}
+    <optgroup label="{{ label }}">
+      {% for event in group %}
+      {% set here = not chosen.done and form.event == event.id|string %}
+      {% if here %}{% set chosen.done = true %}{% endif %}
+      <option value="{{ event.id }}"{% if here %} selected{% endif %}>{{ event.name }}</option>
+      {% endfor %}
+    </optgroup>
+    {% endfor %}
+  </select>
+  {% if form.errors.event %}<p class="field-error" id="event-error">{{ form.errors.event }}</p>{% endif %}
+</div>
+{% endmacro %}
+
+{# Mark and place side by side. `again` ends the warning: how to keep the mark. #}
+{% macro mark_and_place(form, focus, again) %}
+{% set errors = form.errors %}
+<div class="field-row">
+  <div class="field mark">
+    <label for="mark">Mark</label>
+    <input id="mark" name="mark" value="{{ form.mark }}" required inputmode="decimal" autocomplete="off"
+      {%- if errors.mark %} aria-invalid="true" aria-describedby="mark-error mark-hint"
+      {%- elif form.warning %} aria-describedby="mark-warning mark-hint"
+      {%- else %} aria-describedby="mark-hint"{% endif %}
+      {%- if focus == "mark" %} autofocus{% endif %}>
+    <p class="hint" id="mark-hint">Like 13.45, or m:ss.ss</p>
+    {% if errors.mark %}<p class="field-error" id="mark-error">{{ errors.mark }}</p>{% endif %}
+    {% if form.warning %}<p class="field-error" id="mark-warning">{{ form.warning }} {{ again }}</p>{% endif %}
+    {% if form.confirmed %}<input type="hidden" name="confirmed" value="{{ form.confirmed }}">{% endif %}
+  </div>
+  <div class="field place">
+    <label for="place">Place <span class="optional">(optional)</span></label>
+    <input id="place" name="place" value="{{ form.place }}" inputmode="numeric" autocomplete="off"
+      {%- if errors.place %} aria-invalid="true" aria-describedby="place-error"{% endif %}
+      {%- if focus == "place" %} autofocus{% endif %}>
+    {% if errors.place %}<p class="field-error" id="place-error">{{ errors.place }}</p>{% endif %}
+  </div>
+</div>
+{% endmacro %}
+
+{# The field to focus, for `fields` in page order. #}
+{% macro focus_on(form, fields) -%}
+{{ (fields|select("in", form.errors)|first) or (form.warning and "mark") or "" }}
+{%- endmacro %}

@@ -1,0 +1,32 @@
+{# Add result, at the top of a meet. The meet is the page's; the athlete is chosen with the chips,
+   so it is in the address and kept after saving. A plain form, so it works without scripting;
+   htmx sends it like the meet form (meet_form.html). After saving the meet opens again for the
+   same athlete, saying what was added. An edited result is confirmed here too, and a delete. #}
+{% from "_result_fields.html" import event_field, mark_and_place, focus_on %}
+<section class="add-result" aria-labelledby="add-result">
+  <h2 class="category" id="add-result">Add result</h2>
+  {% if not everyone %}
+  <p class="note">No athletes yet. Add them in Grist.</p>
+  {% else %}
+  {{ athlete_chips(everyone, selected, "meet_detail", {"meet_id": meet.id}) }}
+  {% if problem %}<p class="problem" role="alert">{{ problem }}</p>{% endif %}
+  {% if deleted %}<p class="added" role="status">Result deleted.</p>{% endif %}
+  {% if selected %}
+  {% if done %}
+  {% set verb, r = done %}
+  <p class="added" role="status">{{ verb }} {{ r.event }}: {{ r.value|mark(kinds.get(r.event_id)) if r.value is not none else r.mark }}{% if r.place %}, {{ r.place|place }}{% endif %}.</p>
+  {% endif %}
+  {% set focus = focus_on(form, ["event", "mark", "place"]) %}
+  <form class="form" method="post" action="{{ url_for('add_result', meet_id=meet.id, athlete=selected.id) }}"
+        hx-replace-url="true" hx-disabled-elt="find button" hx-request='{"timeout": 20000}'>
+    {{ event_field(form, event_groups, focus) }}
+    {{ mark_and_place(form, focus, "Add it again to keep it.") }}
+    <div class="actions">
+      <button class="button" type="submit">Add result</button>
+    </div>
+  </form>
+  {% elif not problem %}
+  <p class="note">Choose an athlete.</p>
+  {% endif %}
+  {% endif %}
+</section>
