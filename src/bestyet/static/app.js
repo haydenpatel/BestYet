@@ -39,16 +39,23 @@
     }, 200);
   });
 
-  // Set while going up to the page behind by Back (a [data-up] link, below).
+  // Set while going up to the page behind by Back (a [data-up] link, below): the timer that loads
+  // it instead if Back goes nowhere. Back to an entry of this page stops it at once (popstate),
+  // and a page that is left does not keep it, in case it is shown again.
   var goingUp;
+  function stopGoingUp() {
+    clearTimeout(goingUp);
+    goingUp = null;
+  }
+  window.addEventListener("pagehide", stopGoingUp);
 
   // Back and Forward between the app's pages load the page again, as htmx would here, but without
   // htmx first overwriting the state of the entry gone to. Its handler is set up when the page has
   // loaded, so after this one.
   window.addEventListener("popstate", function (event) {
     clearTimeout(scrolled); // its scroll belongs to the page left
-    clearTimeout(goingUp);
-    if (!event.state || !event.state.htmx) return;
+    if (!event.state || !event.state.htmx) return stopGoingUp();
+    clearTimeout(goingUp); // still set, so taps wait for the reload
     event.stopImmediatePropagation();
     history.scrollRestoration = "manual"; // for the entry gone to, until the reload restores it
     location.reload();
