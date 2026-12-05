@@ -1,14 +1,16 @@
 """BestYet: a small mobile web app in front of a Grist document."""
 
+from urllib.parse import urlsplit
+
 import click
 import httpx
-from flask import Flask, render_template, request
+from flask import Flask, abort, redirect, render_template, request, url_for
 
-from bestyet import dates, errors, marks, meets, pbs
+from bestyet import dates, errors, marks, meet_form, meets, pbs
 from bestyet.check import ContractError, format_suggestions, keep_warnings, require_contract
 from bestyet.config import Config, ConfigError
-from bestyet.data import Data, current_data
-from bestyet.grist import GristClient, GristError
+from bestyet.data import Data, Meet, current_data
+from bestyet.grist import REQUEST_TIMEOUT, GristClient, GristError
 
 
 class StartupError(click.ClickException):
@@ -33,20 +35,26 @@ def create_app(
         config = config or Config.from_env()
     except ConfigError as e:
         raise StartupError(str(e)) from None
+    suggestions: list[str] = []
+    if verify:
+        # The check may wait as long as the init script; requests later give up sooner.
+        with GristClient(
+            config.grist_url, config.grist_doc_id, config.grist_api_key, transport=transport
+        ) as check:
+            try:
+                suggestions = require_contract(check, config.keep_columns)
+            except ContractError as e:
+                raise StartupError(str(e)) from None
+            except GristError as e:
+                raise StartupError(f"Could not check the Grist document: {e}") from None
     # One client for the app's lifetime; it makes no request until it is used.
     client = GristClient(
-        config.grist_url, config.grist_doc_id, config.grist_api_key, transport=transport
+        config.grist_url,
+        config.grist_doc_id,
+        config.grist_api_key,
+        timeout=REQUEST_TIMEOUT,
+        transport=transport,
     )
-    suggestions: list[str] = []
-    try:
-        if verify:
-            suggestions = require_contract(client, config.keep_columns)
-    except ContractError as e:
-        client.close()
-        raise StartupError(str(e)) from None
-    except GristError as e:
-        client.close()
-        raise StartupError(f"Could not check the Grist document: {e}") from None
 
     app = Flask(__name__)
     app.config["BESTYET"] = config
@@ -58,6 +66,61 @@ def create_app(
     errors.register(app, config)
     app.add_template_filter(marks.format_value, "mark")
     app.add_template_filter(dates.display, "day")
+    app.add_template_filter(meets.ordinal, "place")
+
+    @app.before_request
+    def same_origin_only():
+        # There is no login, so a page on another site must not be able to send the forms.
+        # Browsers say where a request comes from in Sec-Fetch-Site, older ones in Origin.
+        if request.method in ("GET", "HEAD", "OPTIONS"):
+            return
+        site = request.headers.get("Sec-Fetch-Site")
+        origin = request.headers.get("Origin")
+        if site is not None:
+            allowed = site in ("same-origin", "none")
+        else:
+            allowed = origin is None or urlsplit(origin).netloc == request.host
+        if not allowed:
+            abort(403, errors.OTHER_SITE)
+
+    def find_meet(meet_id: int, all_meets: list[Meet]) -> Meet:
+        """The named meet with this id, else 404."""
+        meet = next((m for m in all_meets if m.id == meet_id and m.name), None)
+        if meet is None:
+            abort(404)
+        return meet
+
+    def form_page(form, all_meets, meet_id=None, status=200, problem=None):
+        page = render_template(
+            "meet_form.html",
+            form=form,
+            meet_id=meet_id,
+            locations=meet_form.locations(all_meets),
+            problem=problem,
+            today=dates.today(config.tz),
+        )
+        return page, status
+
+    def save_meet(meet_id: int | None = None):
+        """Check and save a sent form, then open the meet; or show the form again as sent."""
+        data = current_data()
+        form = meet_form.MeetForm.sent(request.form)
+        all_meets = []  # no suggestions if Grist could not be read
+        try:
+            all_meets = data.meets(unnamed=True)
+            if meet_id is not None:
+                find_meet(meet_id, all_meets)
+            day = form.check([m for m in all_meets if m.name], meet_id)
+            if day is None:
+                return form_page(form, all_meets, meet_id, 422)
+            if meet_id is not None:
+                data.update_meet(meet_id, form.name, day, form.location)
+            else:
+                meet_id = data.add_meet(form.name, day, form.location)
+        except GristError as e:
+            app.logger.warning("Grist request failed (status %s, %s)", e.status, e.cause or "http")
+            return form_page(form, all_meets, meet_id, 502, errors.grist_message(e, config))
+        return redirect(url_for("meet_detail", meet_id=meet_id), 303)
 
     @app.get("/")
     def home():
@@ -85,6 +148,36 @@ def create_app(
         return render_template(
             "meets.html",
             meets=meets.newest_first(current_data().meets()),
+            today=dates.today(config.tz),
+        )
+
+    @app.get("/meets/new")
+    def new_meet():
+        all_meets = current_data().meets(unnamed=True)
+        return form_page(meet_form.new(dates.today(config.tz)), all_meets)
+
+    @app.post("/meets/new")
+    def add_meet():
+        return save_meet()
+
+    @app.get("/meets/<int:meet_id>/edit")
+    def edit_meet(meet_id: int):
+        all_meets = current_data().meets(unnamed=True)
+        meet = find_meet(meet_id, all_meets)
+        return form_page(meet_form.MeetForm.of(meet), all_meets, meet_id)
+
+    @app.post("/meets/<int:meet_id>/edit")
+    def update_meet(meet_id: int):
+        return save_meet(meet_id)
+
+    @app.get("/meets/<int:meet_id>")
+    def meet_detail(meet_id: int):
+        data = current_data()
+        meet = find_meet(meet_id, data.meets())
+        return render_template(
+            "meet.html",
+            meet=meet,
+            athletes=meets.by_athlete(meet.id, data.results(), data.events()),
             today=dates.today(config.tz),
         )
 

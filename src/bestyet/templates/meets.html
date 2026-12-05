@@ -1,25 +1,28 @@
 {% extends "base.html" %}
 {% block title %}Meets - BestYet{% endblock %}
 {% block heading %}Meets{% endblock %}
+{% block action %}<a class="button small" href="{{ url_for('new_meet') }}" aria-label="New meet">+ New</a>{% endblock %}
 {% block body %}
 {% if meets %}
 <ul class="card">
   {% for meet in meets %}
-  <li>
+  {# Read out as the meet's name, then the count, date and location as its description. #}
+  {% set count = meet.result_count %}
+  {% set detail = [meet.date and meet.date|day(today), meet.location]|select|join(" · ") %}
+  {% set described = [count is not none and "meet-%d-count" % meet.id, detail and "meet-%d-detail" % meet.id]|select|join(" ") %}
+  <li><a class="row-link" href="{{ url_for('meet_detail', meet_id=meet.id) }}" aria-labelledby="meet-{{ meet.id }}-name"{% if described %} aria-describedby="{{ described }}"{% endif %}>
     <div class="meet-line">
-      <span class="meet-name">{{ meet.name }}</span>
+      <span id="meet-{{ meet.id }}-name" class="meet-name">{{ meet.name }}</span>
       {# Grist's count; none is shown for an empty or error cell. #}
-      {% set count = meet.result_count %}
       {% if count is not none %}
-      <span class="meet-count">{% if count == 0 %}No results{% elif count == 1 %}1 result{% else %}{{ count }} results{% endif %}</span>
+      <span id="meet-{{ meet.id }}-count" class="meet-count">{% if count == 0 %}No results{% elif count == 1 %}1 result{% else %}{{ count }} results{% endif %}</span>
       {% endif %}
     </div>
-    {% set detail = [meet.date and meet.date|day(today), meet.location]|select|join(" · ") %}
-    {% if detail %}<div class="meet-detail">{{ detail }}</div>{% endif %}
-  </li>
+    {% if detail %}<div id="meet-{{ meet.id }}-detail" class="meet-detail">{{ detail }}</div>{% endif %}
+  </a></li>
   {% endfor %}
 </ul>
 {% else %}
-<p class="note">No meets yet. Add them in Grist.</p>
+<p class="note">No meets yet. Add one with + New.</p>
 {% endif %}
 {% endblock %}

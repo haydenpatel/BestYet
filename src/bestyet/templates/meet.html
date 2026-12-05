@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}{{ meet.name }} - BestYet{% endblock %}
+{# Up to Meets: app.js goes back when Meets is the page behind, else it replaces this one. The
+   space stays inside the span: the link is a flex box, which drops spaces between its items. #}
+{% block back %}
+<div class="header-bar">
+  <a class="back" href="{{ url_for('meet_list') }}" hx-replace-url="true" data-up><span aria-hidden="true">‹&nbsp;</span>Meets</a>
+  <a class="edit" href="{{ url_for('edit_meet', meet_id=meet.id) }}" aria-label="Edit meet">Edit</a>
+</div>
+{% endblock %}
+{% block heading %}{{ meet.name }}{% endblock %}
+{% block subheading %}
+{% set detail = [meet.date and meet.date|day(today), meet.location]|select|join(" · ") %}
+{% if detail %}<p class="meet-detail">{{ detail }}</p>{% endif %}
+{% endblock %}
+{% block body %}
+{% for athlete, rows in athletes %}
+<h2 class="category">{{ athlete }}</h2>
+<ul class="card">
+  {% for row in rows %}
+  {% set r = row.result %}
+  <li>
+    <div class="pb-line">
+      <span class="pb-event">{{ r.event }}{% if r.implement %} · {{ r.implement }}{% endif %}</span>
+      <span class="pb-result">
+        {# Grist's flags: one badge, New PB over PB. #}
+        {% if r.is_new_pb %}<span class="badge">New PB</span>{% elif r.is_pb %}<span class="badge pb">PB</span>{% endif %}
+        <span class="pb-mark">{{ r.value|mark(row.kind) }}</span>
+      </span>
+    </div>
+    {% if r.place and r.place > 0 %}<div class="pb-when">{{ r.place|place }}</div>{% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="note">No results yet.</p>
+{% endfor %}
+{% endblock %}

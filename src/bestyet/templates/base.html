@@ -7,7 +7,8 @@
   <title>{% block title %}BestYet{% endblock %}</title>
   {# htmx: no eval, this server only, and nothing of a page is kept, so Back and Forward load it
      again from the server rather than show old results. Error pages are swapped in like any other.
-     A load is given up after 10 s, though a Grist call may wait 15 s: pages only read. #}
+     A load is given up after 10 s; a page may make more than one Grist call, each given up after
+     5 s. A form, which writes, waits longer (meet_form.html). #}
   <meta name="htmx-config" content='{
     "allowEval": false,
     "selfRequestsOnly": true,
@@ -38,14 +39,22 @@
   </div>
   <div id="page">
     <header>
-      <h1>{% block heading %}BestYet{% endblock %}</h1>
+      {% block back %}{% endblock %}
+      {# The heading, with a page's own button (if any) on its right. #}
+      <div class="title">
+        <h1>{% block heading %}BestYet{% endblock %}</h1>
+        {% block action %}{% endblock %}
+      </div>
+      {% block subheading %}{% endblock %}
     </header>
     <main>
       {% block body %}{% endblock %}
     </main>
     <nav class="tabs" aria-label="Main">
       <a id="tab-home" href="{{ url_for('home') }}"{% if request.endpoint == 'home' %} aria-current="page"{% endif %} aria-label="Personal Bests">PBs</a>
-      <a id="tab-meets" href="{{ url_for('meet_list') }}"{% if request.endpoint == 'meet_list' %} aria-current="page"{% endif %}>Meets</a>
+      {# Inside Meets (a meet, or a meet form) the Meets tab looks current but is not read out as
+         such, and it leads up as "‹ Meets" does. #}
+      <a id="tab-meets" href="{{ url_for('meet_list') }}"{% if request.endpoint == 'meet_list' %} aria-current="page"{% elif request.endpoint in ('meet_detail', 'new_meet', 'add_meet', 'edit_meet', 'update_meet') %} class="current" hx-replace-url="true" data-up{% endif %}>Meets</a>
     </nav>
   </div>
 </body>
