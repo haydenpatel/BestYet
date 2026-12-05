@@ -19,9 +19,17 @@
     history.replaceState(Object.assign({ htmx: true }, values), "");
   }
 
-  // Back or Forward to a page puts it where it was scrolled; a page is otherwise opened at the top.
-  history.scrollRestoration = "manual";
-  if (typeof notes.scroll === "number") window.scrollTo(0, notes.scroll);
+  // Back or Forward to a page loaded by htmx puts it where it was scrolled (the reload below hands
+  // the entry over with the browser's own scrolling turned off). Anything else keeps the browser's.
+  if (history.scrollRestoration === "manual") {
+    if (typeof notes.scroll === "number") window.scrollTo(0, notes.scroll);
+    // Not before the page has loaded: the browser scrolls it then, if it is left on.
+    window.addEventListener("load", function () {
+      setTimeout(function () {
+        history.scrollRestoration = "auto";
+      }, 0);
+    });
+  }
   // Kept up to date while the page is shown: once Back or Forward fires, the entry is gone from.
   var scrolled;
   window.addEventListener("scroll", function () {
@@ -42,6 +50,7 @@
     clearTimeout(goingUp);
     if (!event.state || !event.state.htmx) return;
     event.stopImmediatePropagation();
+    history.scrollRestoration = "manual"; // for the entry gone to, until the reload restores it
     location.reload();
   });
 
