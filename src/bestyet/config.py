@@ -80,6 +80,8 @@ class Config:
     grist_api_key: Secret
     port: int = DEFAULT_PORT
     tz: str = DEFAULT_TZ
+    # "Table.Column" names whose formula, trigger settings and shown column are left as they are.
+    keep_columns: tuple[str, ...] = ()
 
     @classmethod
     def from_env(
@@ -126,6 +128,8 @@ class Config:
         except (ZoneInfoNotFoundError, ValueError, OSError):
             problems.append("TZ is not a valid time zone name")
 
+        keep = tuple(k.strip() for k in get("BESTYET_KEEP_COLUMNS").split(",") if k.strip())
+
         if problems:
             raise ConfigError("Invalid configuration: " + "; ".join(problems))
-        return cls(url, doc_id, Secret(api_key), port, tz)
+        return cls(url, doc_id, Secret(api_key), port, tz, keep)

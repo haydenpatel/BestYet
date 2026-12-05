@@ -7,7 +7,9 @@ from bestyet.check import (
     FIX_HINT,
     ContractError,
     check_document,
+    fix_hint,
     has_page,
+    keep_warnings,
     page_names,
     require_contract,
 )
@@ -26,9 +28,23 @@ def initialised():
     return fake
 
 
-def differences(fake):
+def findings(fake, keep=()):
     with GristClient(BASE, DOC, CONFIG.grist_api_key, transport=fake.transport) as client:
-        return check_document(client)
+        return check_document(client, keep)
+
+
+def differences(fake):
+    """The differences, with no suggestions alongside."""
+    found = findings(fake)
+    assert found.suggestions == []
+    return found.differences
+
+
+def suggestions(fake, keep=()):
+    """The suggestions, with no differences alongside."""
+    found = findings(fake, keep)
+    assert found.differences == []
+    return found.suggestions
 
 
 def test_initialised_document_passes():
@@ -51,7 +67,7 @@ def test_every_difference_is_reported():
     assert "Results: column 'Mark' is missing" in found
     assert "Athletes: column 'Grade' is missing" in found
     assert "table 'Meets' is missing" in found
-    assert "Events.Kind has type Text, contract says Choice" in found
+    assert "Events.Kind has type Text, contract says Choice (fix in Grist)" in found
     assert len(found) == 4
 
 
@@ -79,8 +95,8 @@ def test_case_only_names_are_differences():
     fake.tables["Results"]["mark"] = fake.tables["Results"].pop("Mark")
     fake.tables["athletes"] = fake.tables.pop("Athletes")
     assert differences(fake) == [
-        "table 'athletes' exists, contract says 'Athletes'",
-        "Results: column 'mark' exists, contract says 'Mark'",
+        "table 'athletes' exists, contract says 'Athletes' (fix in Grist)",
+        "Results: column 'mark' exists, contract says 'Mark' (fix in Grist)",
     ]
 
 
@@ -121,10 +137,10 @@ def test_a_missing_pb_detail_column_fails_the_check(table, column):
     assert differences(fake) == [f"{table}: column {column!r} is missing"]
 
 
-def test_best_meet_must_show_meet_names():
+def test_best_meet_should_show_meet_names():
     fake = initialised()
     del fake.tables[schema.SUMMARY.id]["BestMeet"]["visibleCol"]
-    assert differences(fake) == [f"{schema.SUMMARY.id}.BestMeet should show Meets.Name"]
+    assert suggestions(fake) == [f"{schema.SUMMARY.id}.BestMeet should show Meets.Name"]
 
 
 def test_raw_data_view_is_not_a_page():
@@ -165,49 +181,94 @@ def test_page_with_another_name_is_missing():
 def test_plain_table_with_the_summary_name_is_not_a_summary_table():
     fake = initialised()
     fake.summary_tables.clear()
-    assert differences(fake) == [f"table {schema.SUMMARY.id!r} is not a summary table of 'Results'"]
+    assert differences(fake) == [
+        f"table {schema.SUMMARY.id!r} is not a summary table of 'Results' (fix in Grist)"
+    ]
 
 
-def test_formula_and_trigger_settings_are_checked():
+def test_formula_kind_type_and_missing_formula_are_differences():
     fake = initialised()
     results = fake.tables["Results"]
-    results["Value"]["formula"] = ""
+    results["Value"]["formula"] = " "
     results["IsPB"]["isFormula"] = False
     results["Grade"]["isFormula"] = True
-    del results["Implement"]["recalcDeps"]
     results["Date"]["type"] = "Any"
-    found = differences(fake)
-    assert "Results.Value has no formula" in found
-    assert "Results.IsPB should be a formula column" in found
-    assert "Results.Grade should be a trigger-formula column" in found
-    assert "Results.Implement should recalculate when Event or Division changes" in found
-    assert "Results.Date has type Any, contract says Date" in found
+    results["Date"]["formula"] = "0"  # its type differs: no suggestion as well
+    assert findings(fake).differences == [
+        "Results.Grade should be a trigger-formula column (fix in Grist)",
+        "Results.Value has no formula",
+        "Results.Date has type Any, contract says Date (fix in Grist)",
+        "Results.IsPB should be a formula column (fix in Grist)",
+    ]
+    assert findings(fake).suggestions == []
 
 
-def test_a_different_formula_is_reported():
+def test_a_different_formula_trigger_or_shown_column_is_a_suggestion():
     fake = initialised()
     fake.tables["Meets"]["ResultCount"]["formula"] = "0"
-    fake.tables["Results"]["Grade"]["formula"] = "$Athlete.Name"
-    assert differences(fake) == [
-        "Meets.ResultCount has a different formula from the contract",
-        "Results.Grade has a different formula from the contract",
-    ]
-
-
-def test_trigger_with_wrong_dependency_is_reported():
-    fake = initialised()
-    fake.tables["Results"]["Grade"]["recalcDeps"] = ["L", fake.ref("Results", "Event")]
-    assert differences(fake) == ["Results.Grade should recalculate when Athlete changes"]
-
-
-def test_ref_columns_must_show_names():
-    fake = initialised()
-    del fake.tables["Results"]["Athlete"]["visibleCol"]
+    results = fake.tables["Results"]
+    results["Grade"]["recalcDeps"] = ["L", fake.ref("Results", "Event")]
+    del results["Implement"]["recalcDeps"]
+    del results["Athlete"]["visibleCol"]
+    results["Meet"]["visibleCol"] = fake.ref("Meets", "Location")
     del fake.tables[schema.SUMMARY.id]["Event"]["visibleCol"]
-    assert differences(fake) == [
+    assert suggestions(fake) == [
+        "Meets.ResultCount has a different formula from the contract",
         "Results.Athlete should show Athletes.Name",
+        "Results.Meet should show Meets.Name",
+        "Results.Grade should recalculate when Athlete changes",
+        "Results.Implement should recalculate when Event or Division changes",
         f"{schema.SUMMARY.id}.Event should show Events.Name",
     ]
+
+
+def test_a_wrong_kind_column_still_gets_its_shown_column_suggestion():
+    fake = initialised()
+    best_meet = fake.tables[schema.SUMMARY.id]["BestMeet"]
+    best_meet["isFormula"] = False
+    best_meet["visibleCol"] = fake.ref("Meets", "Date")
+    found = findings(fake)
+    assert found.differences == [
+        f"{schema.SUMMARY.id}.BestMeet should be a formula column (fix in Grist)"
+    ]
+    assert found.suggestions == [f"{schema.SUMMARY.id}.BestMeet should show Meets.Name"]
+
+
+def test_kept_columns_are_not_suggested():
+    fake = initialised()
+    fake.tables["Meets"]["ResultCount"]["formula"] = "0"
+    fake.tables["Results"]["Meet"]["visibleCol"] = fake.ref("Meets", "Location")
+    assert suggestions(fake, keep=["Meets.ResultCount"]) == ["Results.Meet should show Meets.Name"]
+    assert suggestions(fake, keep=["Meets.ResultCount", "Results.Meet"]) == []
+
+
+def test_a_kept_column_with_no_formula_is_fixed_in_grist():
+    fake = initialised()
+    fake.tables["Results"]["Grade"]["formula"] = ""
+    found = findings(fake, ["Results.Grade"])
+    assert found.differences == ["Results.Grade has no formula (fix in Grist)"]
+
+
+def test_unknown_keep_entries_are_warned_about():
+    assert keep_warnings(
+        ["Results.Meet", "Results.Mark", "Nope.X", schema.SUMMARY.id + ".Event"]
+    ) == [
+        f"BESTYET_KEEP_COLUMNS: {name!r} is not a BestYet column with a formula or a shown "
+        "column; ignored"
+        for name in ("Results.Mark", "Nope.X")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("differences", "hint"),
+    [
+        (["a"], "To fix them, run bestyet-init: it shows its plan before changing anything."),
+        (["a (fix in Grist)"], "bestyet-init does not change these: fix them in Grist."),
+        (["a", "b (fix in Grist)"], "Fix the ones marked (fix in Grist); for the others, run"),
+    ],
+)
+def test_the_fix_hint_sends_each_difference_to_init_or_grist(differences, hint):
+    assert fix_hint(differences).startswith(hint)
 
 
 def test_unrelated_tables_and_extra_columns_are_ignored():
@@ -249,6 +310,35 @@ def test_cli_check_lists_every_difference_and_fails(capsys):
     assert f"page {schema.SUMMARY.page!r} is missing" in captured.out
     assert KEY not in captured.out + captured.err
     assert fake.writes == []
+
+
+def test_cli_check_lists_suggestions_and_passes(capsys):
+    fake = initialised()
+    capsys.readouterr()
+    fake.tables["Meets"]["ResultCount"]["formula"] = "0"
+    fake.tables["Results"]["Grade"]["formula"] = "$Athlete.Name"
+    assert main(["--check"], ENV, fake.transport) == 0
+    assert capsys.readouterr().out == (
+        "The document matches the BestYet contract: no differences.\n\n"
+        "Suggestions:\n"
+        "  - Meets.ResultCount has a different formula from the contract\n"
+        "  - Results.Grade has a different formula from the contract\n"
+        "To apply them, run bestyet-init: it shows its plan before changing anything. To keep "
+        "a column as it is, list it in BESTYET_KEEP_COLUMNS.\n"
+    )
+
+
+def test_cli_check_lists_suggestions_under_differences_and_fails(capsys):
+    fake = initialised()
+    capsys.readouterr()
+    del fake.tables["Results"]["Mark"]
+    fake.tables["Meets"]["ResultCount"]["formula"] = "0"
+    env = {**ENV, "BESTYET_KEEP_COLUMNS": "Meets.Nope"}
+    assert main(["--check"], env, fake.transport) == 1
+    out = capsys.readouterr().out
+    assert out.startswith("warning: BESTYET_KEEP_COLUMNS: 'Meets.Nope' is not")
+    assert "(1 difference):\n  - Results: column 'Mark' is missing\nTo fix them" in out
+    assert "\n\nSuggestions:\n  - Meets.ResultCount has a different formula" in out
 
 
 @pytest.mark.parametrize(
@@ -306,12 +396,44 @@ def test_app_refuses_to_start_on_a_mismatch():
 def test_app_refuses_to_start_without_the_summary_table_and_points_to_the_init_script():
     fake = initialised()
     del fake.tables[schema.SUMMARY.id]
+    fake.views.clear()  # with the page there, the summary table needs a fix in Grist
     with pytest.raises(StartupError) as e:
         create_app(CONFIG, transport=fake.transport)
     message = e.value.format_message()
     assert f"table {schema.SUMMARY.id!r} is missing" in message
     assert message.endswith(FIX_HINT)
-    assert "To fix them, run bestyet-init: it shows its plan" in message
+
+
+def test_app_says_which_differences_to_fix_in_grist():
+    fake = initialised()
+    fake.tables["Events"]["Kind"]["type"] = "Text"
+    with pytest.raises(StartupError) as e:
+        create_app(CONFIG, transport=fake.transport)
+    message = e.value.format_message()
+    assert "Events.Kind has type Text, contract says Choice (fix in Grist)" in message
+    assert message.endswith("bestyet-init does not change these: fix them in Grist.")
+
+
+def test_app_starts_with_suggestions_and_logs_them(caplog):
+    fake = initialised()
+    fake.tables["Meets"]["ResultCount"]["formula"] = "0"
+    config = Config.from_env({**ENV, "BESTYET_KEEP_COLUMNS": "Results.Nope"})
+    app = create_app(config, transport=fake.transport)
+    assert app.test_client().get("/health").status_code == 200
+    logged = caplog.text
+    assert "Suggestions:\n  - Meets.ResultCount has a different formula from the contract" in logged
+    assert "To apply them, run bestyet-init" in logged
+    assert "BESTYET_KEEP_COLUMNS: 'Results.Nope' is not a BestYet column" in logged
+    assert KEY not in logged
+
+
+def test_app_logs_nothing_for_a_kept_column(caplog):
+    fake = initialised()
+    fake.tables["Meets"]["ResultCount"]["formula"] = "0"
+    config = Config.from_env({**ENV, "BESTYET_KEEP_COLUMNS": " Meets.ResultCount , "})
+    assert config.keep_columns == ("Meets.ResultCount",)
+    create_app(config, transport=fake.transport)
+    assert "Suggestions" not in caplog.text and "BESTYET_KEEP_COLUMNS" not in caplog.text
 
 
 def test_app_startup_reports_grist_failure_without_the_key():

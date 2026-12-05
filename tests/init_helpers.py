@@ -61,13 +61,7 @@ def full_tables():
     """A fully initialised document: contract tables, summary table, formulas set, names shown.
     Every column carries its `colRef` (full_fake keeps them)."""
     s = schema.SUMMARY
-    source = {c.id: c for c in schema.table(s.source_table).columns}
-    group = [
-        schema.Column(
-            g, source[g].type, ref_table=source[g].ref_table, visible_col=source[g].visible_col
-        )
-        for g in s.group_by
-    ]
+    group = schema.SUMMARY_GROUP_COLUMNS
     layout = [(t.id, t.columns) for t in schema.TABLES]
     layout.append((s.id, (*group, schema.Column("count", "Int"), *s.columns)))
     refs = {}

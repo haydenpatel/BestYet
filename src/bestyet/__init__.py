@@ -5,7 +5,7 @@ import httpx
 from flask import Flask, render_template, request
 
 from bestyet import dates, errors, marks, meets, pbs
-from bestyet.check import FIX_HINT, ContractError, require_contract
+from bestyet.check import ContractError, format_suggestions, keep_warnings, require_contract
 from bestyet.config import Config, ConfigError
 from bestyet.data import Data, current_data
 from bestyet.grist import GristClient, GristError
@@ -25,8 +25,9 @@ def create_app(
 
     With no `config`, it is read from the environment. Unless `verify` is False, the Grist
     document is checked against the schema contract first (read only, the same check as
-    `bestyet-init --check`), and a missing or invalid setting or a mismatch raises
-    `StartupError` with a message naming every problem. `transport` is for tests.
+    `bestyet-init --check`), and a missing or invalid setting or a difference raises
+    `StartupError` with a message naming every problem; suggestions are logged as warnings.
+    `transport` is for tests.
     """
     try:
         config = config or Config.from_env()
@@ -36,18 +37,23 @@ def create_app(
     client = GristClient(
         config.grist_url, config.grist_doc_id, config.grist_api_key, transport=transport
     )
+    suggestions: list[str] = []
     try:
         if verify:
-            require_contract(client)
+            suggestions = require_contract(client, config.keep_columns)
     except ContractError as e:
         client.close()
-        raise StartupError(f"{e}\n{FIX_HINT}") from None
+        raise StartupError(str(e)) from None
     except GristError as e:
         client.close()
         raise StartupError(f"Could not check the Grist document: {e}") from None
 
     app = Flask(__name__)
     app.config["BESTYET"] = config
+    for warning in keep_warnings(config.keep_columns):
+        app.logger.warning(warning)
+    if suggestions:  # they do not stop the app
+        app.logger.warning(format_suggestions(suggestions))
     app.extensions["bestyet_data"] = Data(client)
     errors.register(app, config)
     app.add_template_filter(marks.format_value, "mark")

@@ -4,11 +4,12 @@ Run as ``python -m bestyet.init_grist`` (or ``bestyet-init``). It diffs ``schema
 against the document and applies the differences through the REST API: missing tables,
 columns, the PB summary table with its page, ``visibleCol`` on Ref columns, and changes to
 existing contract columns whose formula, trigger settings or shown column differ from the
-contract. It never drops, renames or retypes, and changes no rows; the one exception is Grist's
-own empty default table in a document this run created (``remove_default_table``). The plan is
-printed first and applied after confirmation (``--yes`` skips the prompt; without a terminal
+contract (except the columns in ``BESTYET_KEEP_COLUMNS``). It never drops, renames or
+retypes, and changes no rows; the one exception is Grist's own empty default table in a
+document this run created (``remove_default_table``). The plan is printed first and applied after confirmation (``--yes`` skips the prompt; without a terminal
 ``--yes`` or ``--dry-run`` is required). ``--check`` instead reads the document (GET only),
-reports every difference from the contract (``bestyet.check``) and exits non-zero on any.
+reports every difference from the contract (``bestyet.check``) and exits non-zero on any; the
+suggestions it lists (a differing formula, trigger or shown column) do not fail it.
 
 Seed rows are opt-in plan steps: ``--seed-events``, ``--seed-implements`` (which adds only the
 events its rows use) and ``--demo-data`` (the last step; refused unless Athletes, Meets and
@@ -32,7 +33,13 @@ from dataclasses import replace
 
 import httpx
 
-from bestyet.check import FIX_HINT, check_document, format_differences, page_names
+from bestyet.check import (
+    check_document,
+    format_differences,
+    format_suggestions,
+    keep_warnings,
+    page_names,
+)
 from bestyet.config import Config, ConfigError
 from bestyet.grist import GristClient, GristError
 from bestyet.init_errors import ErrorReport, InitError, Interrupted, _explaining, explain
@@ -199,17 +206,22 @@ def run(
             config = replace(config, grist_doc_id=args.doc_id)
     args.name = args.name or "BestYet"
 
+    for warning in keep_warnings(config.keep_columns):
+        print(f"warning: {warning}", file=out)
     if args.check:
         with _explaining(config, "document"), client_for(config.grist_doc_id) as client:
-            differences = check_document(client)
-        if differences:
+            findings = check_document(client, config.keep_columns)
+        if differences := findings.differences:
             print(format_differences(differences), file=out)
-            print(FIX_HINT, file=out)
+        else:
+            print("The document matches the BestYet contract: no differences.", file=out)
+        if findings.suggestions:
+            print(f"\n{format_suggestions(findings.suggestions)}", file=out)
+        if differences:
             n = len(differences)
             raise InitError(
                 f"the document has {n} difference{'' if n == 1 else 's'} from the contract"
             )
-        print("The document matches the BestYet contract: no differences.", file=out)
         return
 
     if not args.create:
@@ -329,6 +341,7 @@ def _set_up_existing(client: GristClient, config: Config, args: argparse.Namespa
         args.seed_implements,
         args.demo_data,
         args.seed_events,
+        config.keep_columns,
     )
     if not _show_plan(plan, None, args, out) or args.dry_run or not _confirm(args, out):
         _finish(plan, warnings, args, out)

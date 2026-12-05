@@ -7,6 +7,7 @@ import argparse
 from collections.abc import Sequence
 
 from bestyet import schema
+from bestyet.check import KEEP_SETTING
 from bestyet.config import Config
 from bestyet.grist import GristError
 from bestyet.init_errors import InitError, explain
@@ -159,7 +160,8 @@ def grouped(
         elif isinstance(s, LoadDemoData):
             example.append("Added demo data" if past else f"Add demo data: {s._counts()}")
     out["Pre-loaded data"].extend(example)
-    if behind_the_scenes and not any(out.values()):
+    # Listed changes do not stand for these: they edit existing tables too.
+    if behind_the_scenes and not any(lines for g, lines in out.items() if g != CHANGES):
         out["Other"].append("Update the existing tables (calculated columns, names in Ref columns)")
     return [(g, lines) for g, lines in out.items() if lines]
 
@@ -179,7 +181,7 @@ def _change_text(table: str, change: ColumnChange, past: bool, hidden: bool) -> 
     if change.kind == "recalc":
         return f"{name}: recalculate {change.after} (now {change.before})"
     return "\n".join(
-        [f"{name}: change the formula", *_formula_lines("now", change.before or "(none)")]
+        [f"{name}: change the formula", *_formula_lines("now", change.before.strip() or "(none)")]
         + _formula_lines("new", change.after)
     )
 
@@ -248,12 +250,12 @@ def done_message(applied: Sequence[Step], doc: tuple[str, str] | None) -> str:
     parts += [f"the {p!r} page" for p in pages]
     parts += ["pre-loaded data"] if example else []
     changed = sum(len(s.changes) for s in applied if isinstance(s, ChangeColumns))
-    if changed:
-        what = f"{changed} change{'' if changed == 1 else 's'} to existing columns"
-        return f"Done. Added {_and(parts)} and made {what}." if parts else f"Done. Made {what}."
-    if not parts:
+    if not parts and any(not isinstance(s, ChangeColumns) for s in applied):
         parts = ["the missing behind-the-scenes parts"]
-    return f"Done. Added {_and(parts)}."
+    if not changed:
+        return f"Done. Added {_and(parts)}."
+    what = f"{changed} change{'' if changed == 1 else 's'} to existing columns"
+    return f"Done. Added {_and(parts)} and made {what}." if parts else f"Done. Made {what}."
 
 
 def group_lines(groups: Sequence[tuple[str, Sequence[str]]]) -> list[str]:
@@ -411,6 +413,8 @@ def _show_plan(plan: Plan, new_doc: tuple[str, str] | None, args: argparse.Names
             plan.notes,
             out,
         )
+    if plan.kept:
+        _print_bullets(f"Kept as they are (listed in {KEEP_SETTING}):", plan.kept, out)
     if plan.conflicts:
         _print_bullets(
             "Needs a manual fix in Grist (this script changes nothing for these):",

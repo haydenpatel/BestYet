@@ -33,12 +33,13 @@ Let a parent or coach, from a phone:
 | `GRIST_API_KEY` | API key for the Grist user the app acts as | Yes |
 | `PORT` | Port the app listens on | No |
 | `TZ` | Time zone used to work out today's date (default for a new meet, and which year a date can omit) | No |
+| `BESTYET_KEEP_COLUMNS` | Comma-separated `Table.Column` names whose formula, trigger settings and shown column are kept as they are (for example `Meets.ResultCount,Results.Implement`). An unknown name is warned about and ignored | No |
 
 `GRIST_URL` must be overridable per environment (for example a public URL in development and an internal service URL in production). Nothing may be hardcoded. Ship a `.env.example` with placeholders only, and gitignore `.env`.
 
 ## Grist data model (the contract)
 
-Table and column ids are case sensitive. At startup, read the schema from `GET /api/docs/{doc}/tables` and `.../columns`, and fail loudly with a clear message if anything below is missing. The app's message ends with the same `bestyet-init` hint as `--check`.
+Table and column ids are case sensitive. At startup, read the schema from `GET /api/docs/{doc}/tables` and `.../columns`, and fail loudly with a clear message if anything below is missing or has the wrong type. The app's message ends with the same hint as `--check`: run `bestyet-init`, or fix in Grist what it does not change. A column whose formula, trigger settings or shown column differs is a suggestion: logged at startup, it does not stop the app.
 
 ### Athletes
 - `Name` (Text)
@@ -220,8 +221,8 @@ Requirements:
 - `--create` never creates a second document with the same name in a workspace: in a terminal it asks whether to use the existing one instead, and without a terminal (or with `--yes`) it refuses.
 - Makes no assumptions about the environment: it works on a document with any name, against any Grist server. `--create` defaults to the name "BestYet" and accepts any `--name`. Nothing in the script or the app may require a particular name or marker, so anyone can set up a fresh production document with it.
 - Idempotent: running it again on an already initialised document makes no changes and says so. It never drops or renames anything, never changes rows, and never changes a column's type or whether it is a formula column (those are listed for a fix in Grist).
-- Brings an existing document up to the contract: where a contract column's formula, trigger settings (`recalcWhen`, `recalcDeps`) or shown column (`visibleCol`) differs from the contract, the plan lists it under "Changes to existing columns" with what it is now and what it will be. Nothing changes until the user confirms; one confirmation covers the whole plan, and `--yes` applies it too.
-- Optional `--check`: validates an existing document against the contract (including formula text) and reports every difference, then says to run `bestyet-init` to fix them. The app reuses the same check at startup.
+- Brings an existing document up to the contract: where a contract column's formula, trigger settings (`recalcWhen`, `recalcDeps`) or shown column (`visibleCol`) differs from the contract, the plan lists it under "Changes to existing columns" with what it is now and what it will be. Nothing changes until the user confirms; one confirmation covers the whole plan, and `--yes` applies it too. A column of another type gets no change, and the columns in `BESTYET_KEEP_COLUMNS` are listed as kept and left as they are.
+- Optional `--check`: validates an existing document against the contract and reports every difference (exit non-zero), marking those `bestyet-init` does not change "(fix in Grist)". A differing formula, trigger setting or shown column is listed under `Suggestions:` instead, with the hint to run `bestyet-init`, and does not fail the check; kept columns are not listed. The app reuses the same check at startup.
 - Refuses to modify a document that already has unrelated tables unless the owner passes an explicit flag. The one exception is Grist's empty default table (`Table1`, columns A, B, C) in a document the script has just created: it is removed only if it is the only table, has only the default columns and has no rows, and otherwise left with a warning.
 - Prints the whole plan before changing anything and asks for confirmation (`--yes` skips the prompt; `--dry-run` only prints the plan). Without a terminal and without `--yes` or `--dry-run` it refuses. Suitable as a one-off container command: configuration from environment variables only, output on stdout/stderr, nothing written to disk.
 - Prints what it did, never prints the API key, and exits non-zero on failure.

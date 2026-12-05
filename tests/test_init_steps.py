@@ -22,9 +22,9 @@ from init_helpers import (
 )
 
 from bestyet import dates, marks, schema
+from bestyet.check import Findings, check_document
 from bestyet.config import Config
 from bestyet.grist import GristClient
-from bestyet.init_grist import main
 from bestyet.init_plan import implement_event_names
 from bestyet.init_steps import AddColumns, CreateTable
 
@@ -168,7 +168,7 @@ def test_a_failed_trigger_update_is_fixed_by_a_rerun(capsys):
     assert run(fake) == 0
     out = capsys.readouterr().out
     assert "Results.Grade: recalculate when Athlete changes (now for new rows only)" in out
-    assert main(["--check"], ENV, fake.transport) == 0
+    assert _matches(fake)
 
 
 def test_complete_document_is_left_alone():
@@ -531,7 +531,10 @@ def test_default_table_is_fully_rechecked_right_before_removal(capsys, change, r
 
 
 def _matches(fake):
-    return main(["--check"], ENV, fake.transport) == 0
+    """No differences and no suggestions."""
+    config = Config.from_env(ENV)
+    with GristClient(BASE, DOC, config.grist_api_key, transport=fake.transport) as client:
+        return check_document(client) == Findings()
 
 
 def test_a_confirmed_run_brings_an_existing_document_up_to_the_contract(monkeypatch, capsys):
@@ -578,3 +581,19 @@ def test_a_change_writes_only_the_contract_fields_and_no_rows():
             changed = {k for k in fields if fields[k] != before[table][column].get(k)}
             assert changed <= {"formula", "recalcWhen", "recalcDeps", "visibleCol"}, column
     assert ("POST", "/api/docs/DOC_ID_HERE/tables/Results/records") not in fake.writes
+
+
+def test_kept_columns_are_left_as_they_are(capsys):
+    tables = drifted_tables()
+    del tables["Results"]["Athlete"]["visibleCol"]
+    fake = full_fake(tables)
+    env = {**ENV, "BESTYET_KEEP_COLUMNS": "Meets.ResultCount,Results.Athlete"}
+    assert run(fake, env=env) == 0
+    assert "Kept as they are (listed in BESTYET_KEEP_COLUMNS):\n  - Meets.ResultCount\n" in (
+        capsys.readouterr().out
+    )
+    assert (
+        fake.tables["Meets"]["ResultCount"]["formula"] == tables["Meets"]["ResultCount"]["formula"]
+    )
+    assert "visibleCol" not in fake.tables["Results"]["Athlete"]
+    assert fake.tables["Results"]["Meet"]["visibleCol"] == fake.refs[("Meets", "Name")]

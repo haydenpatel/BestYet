@@ -441,3 +441,20 @@ def test_a_failed_change_is_reported_without_before_and_after(capsys):
     )
     assert "    - Change Results.Meet to show Meets.Name\n" in err
     assert "now:" not in err
+
+
+def test_a_blank_formula_shows_as_none(capsys):
+    tables = drifted_tables()
+    tables["Meets"]["ResultCount"]["formula"] = "  \n "
+    assert run(full_fake(tables), "--dry-run", yes=False) == 0
+    assert "        now: (none)\n        new: len(" in capsys.readouterr().out
+
+
+def test_behind_the_scenes_additions_are_not_hidden_by_changes(capsys):
+    tables = drifted_tables()
+    del tables["Results"]["IsNewPB"]
+    del tables["Results"]["Event"]["visibleCol"]
+    assert run(full_fake(tables)) == 0
+    out = capsys.readouterr().out
+    assert "  Other\n    - Update the existing tables (calculated columns, names in Ref" in out
+    assert "Done. Added the missing behind-the-scenes parts and made 3 changes" in out

@@ -39,7 +39,7 @@ The goals for version 1 (see [Status and Limitations](#status-and-limitations) f
 | `--allow-existing-tables` | Add to a document that has tables of its own (a blank one made in Grist has an empty `Table1`; `--create` avoids this) | No | off: refused |
 | `-y`, `--yes` | Apply without asking | Without a terminal, unless `--dry-run` | off: asks |
 | `--dry-run` | Show the plan and change nothing | No | off |
-| `--check` | Read-only (uses `GRIST_DOC_ID`): list every difference from the schema contract, or say it matches; exits non-zero on any difference. The app runs the same check at startup | No | off |
+| `--check` | Read-only (uses `GRIST_DOC_ID`): list every difference from the schema contract, or say it matches; exits non-zero on any difference. A changed formula, trigger setting or shown column is listed as a suggestion and does not fail. The app runs the same check at startup | No | off |
 
 A result's implement weight is looked up by event, grade and division, with an exact match; no match leaves it blank. A division is a label you set (the script creates `Girls`, `Boys` and `Open`): each athlete has a default division, and a result can override it. The sample implements are Discus and Shot Put weights for Grades 7-15, Girls and Boys. Adjust them to your own rules in Grist, and add any others by hand in the Implements table.
 
@@ -64,6 +64,7 @@ The settings the init script and the app read, as environment variables:
 | `GRIST_DOC_ID` | Id of the Grist document | The app: yes. The init script: only for an existing document (optional in guided mode, not used with `--create`) | |
 | `PORT` | Port the container will listen on (not yet used by `flask run`; see [Development](#development)) | No | `8585` |
 | `TZ` | Time zone, used for "today" | No | `UTC` |
+| `BESTYET_KEEP_COLUMNS` | Columns you changed on purpose, as `Table.Column` separated by commas (for example `Meets.ResultCount`): `bestyet-init` keeps their formula, trigger settings and shown column, and the check stops suggesting changes to them | No | none |
 
 A `.env` file is not required (real environment variables work and take precedence), but it is strongly recommended for local use: copy [`.env.example`](.env.example) to `.env` and fill it in.
 

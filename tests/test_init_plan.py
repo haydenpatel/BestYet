@@ -210,6 +210,33 @@ def test_trigger_settings_are_described(fields, before):
     }
 
 
+def test_a_column_of_another_type_gets_no_changes():
+    tables = drifted_tables()
+    tables["Results"]["Meet"]["type"] = "Text"
+    tables["Meets"]["ResultCount"]["type"] = "Numeric"
+    plan = existing(tables)
+    assert changes(plan) == {
+        ("Results", "Implement", "recalc"): ("when Event changes", "when Event or Division changes")
+    }
+    assert len(plan.notes) == 2
+
+
+def test_a_wrong_kind_column_still_gets_its_shown_column_changed():
+    tables = full_tables()
+    best_meet = tables[schema.SUMMARY.id]["BestMeet"]
+    best_meet["isFormula"] = False
+    best_meet["visibleCol"] = tables["Meets"]["Date"]["colRef"]
+    plan = existing(tables)
+    assert changes(plan) == {(schema.SUMMARY.id, "BestMeet", "shows"): ("Meets.Date", "Meets.Name")}
+    assert plan.notes == [f"{schema.SUMMARY.id}.BestMeet should be a formula column"]
+
+
+def test_kept_columns_are_listed_not_changed():
+    plan = existing(drifted_tables(), keep=["Meets.ResultCount", "Results.Implement", "Meets.Name"])
+    assert changes(plan) == {("Results", "Meet", "shows"): ("Meets.Location", "Meets.Name")}
+    assert plan.kept == ["Meets.ResultCount", "Results.Implement"]
+
+
 def test_a_trigger_without_its_formula_gets_it_but_a_formula_kind_is_never_changed():
     tables = full_tables()
     del tables["Results"]["Grade"]["formula"]  # a data column: it keeps its values
