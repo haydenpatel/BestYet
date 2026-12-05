@@ -4,9 +4,12 @@ import os
 import re
 from collections.abc import Mapping, MutableMapping
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from bestyet.schema import DEFAULT_LABEL_KEY_END
 
 DEFAULT_PORT = 8585
 DEFAULT_TZ = "UTC"
@@ -82,6 +85,8 @@ class Config:
     tz: str = DEFAULT_TZ
     # "Table.Column" names whose formula, trigger settings and shown column are left as they are.
     keep_columns: tuple[str, ...] = ()
+    # The end date the Meets.Label sort key counts back from (BESTYET_LABEL_KEY_END).
+    label_key_end: date = DEFAULT_LABEL_KEY_END
 
     @classmethod
     def from_env(
@@ -130,6 +135,15 @@ class Config:
 
         keep = tuple(k.strip() for k in get("BESTYET_KEEP_COLUMNS").split(",") if k.strip())
 
+        label_key_end = DEFAULT_LABEL_KEY_END
+        if raw_end := get("BESTYET_LABEL_KEY_END"):
+            try:
+                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw_end):
+                    raise ValueError(raw_end)
+                label_key_end = date.fromisoformat(raw_end)
+            except ValueError:
+                problems.append("BESTYET_LABEL_KEY_END must be a date written as YYYY-MM-DD")
+
         if problems:
             raise ConfigError("Invalid configuration: " + "; ".join(problems))
-        return cls(url, doc_id, Secret(api_key), port, tz, keep)
+        return cls(url, doc_id, Secret(api_key), port, tz, keep, label_key_end)

@@ -78,35 +78,47 @@ def test_best_meet_keeps_a_best_result_in_an_undated_meet():
     assert best_meet([], None) is None
 
 
-def label(day, *others, name="Club night"):
-    """The Label of a meet on `day` (None: undated), with meets on the `others` days too."""
-    meets = Table([NS(Date=d) for d in (day, *others)])
-    return run(schema.LABEL_FORMULA, {"Meets": meets}, Name=name, Date=day)
+TODAY = date(2026, 12, 6)  # invented "today"
+GRIST = {"DATE": date, "TODAY": lambda: TODAY}  # Grist's DATE() and TODAY()
+
+
+def label(day, name="Club night", end=schema.DEFAULT_LABEL_KEY_END):
+    """The Label of a meet on `day` (None: undated), keyed back from `end`."""
+    return run(schema.label_formula(end), GRIST, Name=name, Date=day)
 
 
 def test_meet_label_is_a_key_the_name_and_the_date():
-    assert label(date(2026, 11, 19)) == "[000] Club night · 19 Nov"
-    assert label(date(2026, 11, 18), date(2026, 11, 19)) == "[001] Club night · 18 Nov"
-    assert label(date(2026, 9, 1), None, date(2026, 11, 19)) == "[027] Club night · 1 Sep"
+    assert label(TODAY) == "[KLC] Club night · 6 Dec"
+    assert label(date(2026, 11, 19)) == "[KLT] Club night · 19 Nov"
 
 
-def test_meet_label_shows_the_year_when_not_the_newest_meets_year():
-    assert label(date(2025, 11, 19), date(2026, 1, 9)) == "[01F] Club night · 19 Nov 2025"
-    assert label(date(2026, 1, 9), date(2025, 11, 19)) == "[000] Club night · 9 Jan"
+def test_meet_label_shows_the_year_when_not_this_year():
+    assert label(date(2025, 11, 19)) == "[KVY] Club night · 19 Nov 2025"
+    assert label(date(2027, 1, 9)).endswith(" · 9 Jan 2027")
 
 
 def test_meet_label_keys_sort_newest_first():
-    days = [date(2026, 11, 19) - timedelta(days=n) for n in (0, 1, 35, 36, 400, 1295, 1296)]
-    keys = [label(d, *days) for d in days]
+    days = [TODAY - timedelta(days=n) for n in (-400, 0, 1, 35, 36, 400, 1296)]
+    keys = [label(d) for d in days]
     assert keys == sorted(keys)
-    assert [k[:5] for k in keys] == ["[000]", "[001]", "[00Z]", "[010]", "[0B4]", "[0ZZ]", "[100]"]
-    assert max(keys) < label(None, *days)
+    assert max(keys) < label(None)
 
 
-def test_meet_label_key_stops_short_of_the_undated_key():
-    assert label(date(1800, 1, 1), date(2026, 11, 19)).startswith("[ZZY] ")
+def test_meet_label_key_counts_back_from_the_end_date():
+    end = date(2030, 1, 1)
+    assert label(end, end=end).startswith("[000] ")
+    assert label(end - timedelta(days=1), end=end).startswith("[001] ")
+    assert label(end - timedelta(days=36), end=end).startswith("[010] ")
+    assert "DATE(2030, 1, 1)" in schema.label_formula(end)
+
+
+def test_meet_label_key_outside_its_range_stays_three_characters():
+    end = date(2030, 1, 1)
+    assert label(end + timedelta(days=5), end=end).startswith("[000] ")  # after the end date
+    oldest = end - timedelta(days=36**3 - 2)
+    assert label(oldest, end=end).startswith("[ZZY] ")
+    assert label(oldest - timedelta(days=9000), end=end).startswith("[ZZY] ")
 
 
 def test_meet_label_without_a_date_sorts_last():
-    assert label(None, date(2026, 11, 19)) == "[ZZZ] Club night"
     assert label(None) == "[ZZZ] Club night"

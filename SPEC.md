@@ -34,6 +34,7 @@ Let a parent or coach, from a phone:
 | `PORT` | Port the app listens on | No |
 | `TZ` | Time zone used to work out today's date (default for a new meet, and which year a date can omit) | No |
 | `BESTYET_KEEP_COLUMNS` | Comma-separated `Table.Column` names whose formula, trigger settings and shown column are kept as they are (for example `Meets.ResultCount,Results.Implement`). Keeping a column means accepting its values as they are: the check no longer reports it. An unknown name is warned about and ignored | No |
+| `BESTYET_LABEL_KEY_END` | End date (`YYYY-MM-DD`, default `2099-12-31`) the `Meets.Label` sort key counts back from; it covers about 127 years before it. `bestyet-init` writes it into the formula; a changed setting is a suggestion until `bestyet-init` updates the formula. Anything other than a valid date is a startup error | No |
 
 `GRIST_URL` must be overridable per environment (for example a public URL in development and an internal service URL in production). Nothing may be hardcoded. Ship a `.env.example` with placeholders only, and gitignore `.env`.
 
@@ -58,7 +59,7 @@ Table and column ids are case sensitive. At startup, read the schema from `GET /
 - `Date` (Date)
 - `Location` (Text)
 - `ResultCount` (Int, formula, read only): the number of results in the meet.
-- `Label` (Text, formula, display-only): a sort key, the name and the date, for example "[000] Club night · 19 Nov" (the year shows when it is not the newest meet's year). The key is the number of days back from the newest dated meet, as 3 base-36 characters (0-9, then A-Z), so the newest meet is `000` and Grist's A-Z sorted meet picker lists the newest first; an undated meet is `[ZZZ] Name` and goes last. Grist's meet picker shows it. The app never reads it.
+- `Label` (Text, formula, display-only): a sort key, the name and the date, for example "[KLT] Club night · 19 Nov" (the year shows when it is not this year, by Grist's `TODAY()`). The key is the number of days from the meet's date to an end date (setting `BESTYET_LABEL_KEY_END`, default 2099-12-31), as 3 base-36 characters (0-9, then A-Z), so Grist's A-Z sorted meet picker lists the newest first. It covers about 127 years (46,654 days) back from the end date: an older meet gets `ZZY`, a meet after the end date `000`. An undated meet is `[ZZZ] Name` and goes last. Grist's meet picker shows it. The app never reads it.
 
 ### Implements (lookup table)
 - `Event` (Ref to Events), `Grade` (Choice), `Division` (Choice), `Weight` (Text, for example "500g", "1.500kg").
@@ -93,7 +94,7 @@ Grist keeps a summary table only while a view section uses it. The contract ther
 ### Ref columns show names
 `Results.Athlete`, `Results.Event` and `Implements.Event` show the target's `Name`, not the row id (Grist `visibleCol`), and so do the summary table's Athlete, Event and `BestMeet` columns. `Results.Meet` shows `Meets.Label`, so meets with the same name can be told apart.
 
-On a document without `Meets.Label`, or whose `Results.Meet` shows another column, the startup log, `--check` and the Meets screen show: "Tip: to tell same-named meets apart in Grist, run bestyet-init." The app still starts.
+On a document without `Meets.Label`, or whose `Results.Meet` shows another column, the startup log and `--check` list the suggestion "Grist's meet picker can't tell same-named meets apart", and the Meets screen shows "Tip: to tell same-named meets apart in Grist, run bestyet-init." The app still starts.
 
 ### Reference formulas (to recreate the schema in a fresh document)
 
@@ -130,18 +131,17 @@ return all(not r.Date or r.Date >= $Date for r in tied)
 
 `Meets.ResultCount` (regular formula, Int): `len(Results.lookupRecords(Meet=$id))`
 
-`Meets.Label` (regular formula, Text, display-only):
+`Meets.Label` (regular formula, Text, display-only; `DATE(2099, 12, 31)` is the `BESTYET_LABEL_KEY_END` setting, so the check and the init script use the formula built from the setting, and a changed setting is a differing formula):
 ```python
 if not $Date:
   return "[ZZZ] %s" % $Name
-newest = max(m.Date for m in Meets.all if m.Date)
-n = min((newest - $Date).days, 36 ** 3 - 2)
+n = min(max((DATE(2099, 12, 31) - $Date).days, 0), 36 ** 3 - 2)
 key = ""
 for _ in range(3):
   n, d = divmod(n, 36)
   key = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"[d] + key
 day = "%d %s" % ($Date.day, $Date.strftime("%b"))
-if $Date.year != newest.year:
+if $Date.year != TODAY().year:
   day += " %d" % $Date.year
 return "[%s] %s · %s" % (key, $Name, day)
 ```

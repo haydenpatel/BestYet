@@ -1,6 +1,7 @@
 """What the init script writes to Grist: the steps, seeds, demo data and the default table."""
 
 import json
+from datetime import date
 
 import httpx
 import pytest
@@ -166,6 +167,22 @@ def test_declining_leaves_an_older_document_as_it_is(monkeypatch, capsys):
     answers_from(monkeypatch, "n\n")
     assert run(fake, yes=False) == 0
     assert fake.writes == [] and "Label" not in fake.tables["Meets"]
+
+
+def test_a_changed_key_end_setting_updates_the_label_formula(capsys):
+    fake = full_fake()
+    env = {**ENV, "BESTYET_LABEL_KEY_END": "2150-01-01"}
+    assert run(fake, env=env) == 0
+    assert "    - Meets.Label: change the formula\n" in capsys.readouterr().out
+    assert fake.tables["Meets"]["Label"]["formula"] == schema.label_formula(date(2150, 1, 1))
+    fake.writes.clear()
+    assert run(fake, env=env) == 0 and fake.writes == []
+
+
+def test_a_new_document_gets_the_label_formula_of_the_setting():
+    fake = FakeGrist()
+    assert run(fake, env={**ENV, "BESTYET_LABEL_KEY_END": "2150-01-01"}) == 0
+    assert "DATE(2150, 1, 1)" in fake.tables["Meets"]["Label"]["formula"]
 
 
 def test_choices_and_the_default_division_label(fresh):

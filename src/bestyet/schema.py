@@ -17,7 +17,8 @@ meaning: ``recalc_when=0`` is "on new records or when a dependency changes",
 and ``recalc_deps`` lists the ids of the columns that trigger it.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import date
 
 
 @dataclass(frozen=True)
@@ -84,22 +85,31 @@ DATE_FORMULA = "$Meet.Date"
 RESULT_COUNT_FORMULA = "len(Results.lookupRecords(Meet=$id))"
 
 # What Grist's meet picker shows: a sort key, the name and the date. The key is the number of
-# days back from the newest dated meet, in base 36 (the newest is "000"), so the picker's A to Z
-# order lists the newest first; an undated meet gets "ZZZ" and goes last. The year shows when it
-# is not the newest meet's year.
-LABEL_FORMULA = """\
+# days from the meet to a fixed end date (setting BESTYET_LABEL_KEY_END), in 3 base-36
+# characters, so the picker's A to Z order lists the newest first. It covers 36 ** 3 - 2 days
+# (about 127 years) back from the end date: an older meet gets "ZZY", a meet after the end date
+# "000"; an undated meet gets "ZZZ" and goes last. The year shows when it is not this year.
+DEFAULT_LABEL_KEY_END = date(2099, 12, 31)
+_LABEL_FORMULA = """\
 if not $Date:
   return "[ZZZ] %s" % $Name
-newest = max(m.Date for m in Meets.all if m.Date)
-n = min((newest - $Date).days, 36 ** 3 - 2)
+n = min(max((END - $Date).days, 0), 36 ** 3 - 2)
 key = ""
 for _ in range(3):
   n, d = divmod(n, 36)
   key = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"[d] + key
 day = "%d %s" % ($Date.day, $Date.strftime("%b"))
-if $Date.year != newest.year:
+if $Date.year != TODAY().year:
   day += " %d" % $Date.year
 return "[%s] %s · %s" % (key, $Name, day)"""
+
+
+def label_formula(end: date = DEFAULT_LABEL_KEY_END) -> str:
+    """The Meets.Label formula with its key counted back from `end`."""
+    return _LABEL_FORMULA.replace("END", f"DATE({end.year}, {end.month}, {end.day})", 1)
+
+
+LABEL_FORMULA = label_formula()
 
 IS_NEW_PB_FORMULA = """\
 latest = max((r.Date for r in Results.all if r.Date), default=None)
@@ -346,6 +356,21 @@ DEMO_RESULTS = (
     ("Athlete C", "Long Jump", "Demo Meet 2", "4.52", 3),
     ("Athlete C", "100m", "Demo Meet 2", "14.02", 4),
 )
+
+
+def contract_tables(label_key_end: date = DEFAULT_LABEL_KEY_END) -> tuple[Table, ...]:
+    """`TABLES`, with the Meets.Label formula counted back from `label_key_end`."""
+    formula = label_formula(label_key_end)
+    return tuple(
+        replace(
+            t,
+            columns=tuple(
+                replace(c, formula=formula) if (t.id, c.id) == ("Meets", "Label") else c
+                for c in t.columns
+            ),
+        )
+        for t in TABLES
+    )
 
 
 def table(name: str) -> Table:

@@ -1,4 +1,5 @@
 import dataclasses
+from datetime import date
 
 import httpx
 import pytest
@@ -8,6 +9,7 @@ from init_helpers import ENV, run, source_files
 from bestyet import StartupError, create_app, schema
 from bestyet.check import (
     FIX_HINT,
+    MEET_LABEL_SUGGESTION,
     MEET_LABEL_TIP,
     ContractError,
     check_document,
@@ -32,9 +34,9 @@ def initialised():
     return fake
 
 
-def findings(fake, keep=()):
+def findings(fake, keep=(), end=schema.DEFAULT_LABEL_KEY_END):
     with GristClient(BASE, DOC, CONFIG.grist_api_key, transport=fake.transport) as client:
-        return check_document(client, keep)
+        return check_document(client, keep, end)
 
 
 def differences(fake):
@@ -266,13 +268,13 @@ def old_document():
 
 
 def test_an_older_document_passes_with_the_meet_label_tip_once():
-    assert suggestions(old_document()) == [MEET_LABEL_TIP]
+    assert suggestions(old_document()) == [MEET_LABEL_SUGGESTION]
 
 
 def test_a_missing_meet_label_is_the_tip():
     fake = initialised()
     del fake.tables["Meets"]["Label"]
-    assert suggestions(fake) == [MEET_LABEL_TIP]
+    assert suggestions(fake) == [MEET_LABEL_SUGGESTION]
 
 
 @pytest.mark.parametrize("shown", ["Name", "Location", None])
@@ -280,13 +282,23 @@ def test_a_meet_picker_not_showing_the_label_is_the_tip(shown):
     fake = initialised()
     meet = fake.tables["Results"]["Meet"]
     meet["visibleCol"] = fake.ref("Meets", shown) if shown else 0
-    assert suggestions(fake) == [MEET_LABEL_TIP]
+    assert suggestions(fake) == [MEET_LABEL_SUGGESTION]
 
 
 def test_a_different_meet_label_formula_is_a_suggestion():
     fake = initialised()
     fake.tables["Meets"]["Label"]["formula"] = "$Name"
     assert suggestions(fake) == ["Meets.Label has a different formula from the contract"]
+
+
+def test_the_label_formula_follows_the_key_end_setting():
+    end = date(2150, 1, 1)
+    fake = initialised()
+    assert findings(fake, end=end).suggestions == [
+        "Meets.Label has a different formula from the contract"
+    ]
+    fake.tables["Meets"]["Label"]["formula"] = schema.label_formula(end)
+    assert findings(fake, end=end) == findings(initialised())
 
 
 def test_a_kept_meet_picker_gets_no_tip():
@@ -319,7 +331,9 @@ def test_kept_columns_are_not_suggested():
     fake = initialised()
     fake.tables["Meets"]["ResultCount"]["formula"] = "0"
     fake.tables["Results"]["Event"]["visibleCol"] = fake.ref("Events", "Kind")
-    assert suggestions(fake, keep=["Meets.ResultCount"]) == ["Results.Event should show Events.Name"]
+    assert suggestions(fake, keep=["Meets.ResultCount"]) == [
+        "Results.Event should show Events.Name"
+    ]
     assert suggestions(fake, keep=["Meets.ResultCount", "Results.Event"]) == []
 
 
@@ -480,7 +494,7 @@ def test_the_check_waits_15_s_a_call_and_requests_5_s(monkeypatch):
     waits = []
     monkeypatch.setattr(
         "bestyet.require_contract",
-        lambda client, keep=(): waits.append(client._http.timeout) or [],
+        lambda client, *_: waits.append(client._http.timeout) or [],
     )
     app = create_app(CONFIG, transport=initialised().transport)
     assert waits == [httpx.Timeout(15.0)]
@@ -534,18 +548,24 @@ def test_cli_check_on_an_older_document_shows_the_tip_and_passes(capsys):
     fake = old_document()
     capsys.readouterr()
     assert main(["--check"], ENV, fake.transport) == 0
-    assert f"Suggestions:\n  - {MEET_LABEL_TIP}\n" in capsys.readouterr().out
+    assert f"Suggestions:\n  - {MEET_LABEL_SUGGESTION}\n" in capsys.readouterr().out
 
 
 def test_app_starts_on_an_older_document_and_shows_the_tip(caplog):
     fake = old_document()
     fake.writes.clear()
     app = create_app(CONFIG, transport=fake.transport)
-    assert f"Suggestions:\n  - {MEET_LABEL_TIP}" in caplog.text
+    assert f"Suggestions:\n  - {MEET_LABEL_SUGGESTION}" in caplog.text
     page = app.test_client().get("/meets")
     assert page.status_code == 200
     assert f'<p class="note tip">{MEET_LABEL_TIP}</p>' in page.text
     assert fake.writes == []
+
+
+def test_app_checks_the_label_formula_built_from_the_setting(caplog):
+    config = Config.from_env({**ENV, "BESTYET_LABEL_KEY_END": "2150-01-01"})
+    create_app(config, transport=initialised().transport)
+    assert "Meets.Label has a different formula from the contract" in caplog.text
 
 
 def test_the_meets_screen_has_no_tip_for_other_suggestions():

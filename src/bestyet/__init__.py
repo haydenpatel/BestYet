@@ -8,6 +8,7 @@ from flask import Flask, abort, redirect, render_template, request, url_for
 
 from bestyet import dates, errors, marks, meet_form, meets, pbs
 from bestyet.check import (
+    MEET_LABEL_SUGGESTION,
     MEET_LABEL_TIP,
     ContractError,
     format_suggestions,
@@ -49,7 +50,7 @@ def create_app(
             config.grist_url, config.grist_doc_id, config.grist_api_key, transport=transport
         ) as check:
             try:
-                suggestions = require_contract(check, config.keep_columns)
+                suggestions = require_contract(check, config.keep_columns, config.label_key_end)
             except ContractError as e:
                 raise StartupError(str(e)) from None
             except GristError as e:
@@ -69,7 +70,7 @@ def create_app(
         app.logger.warning(warning)
     if suggestions:  # they do not stop the app
         app.logger.warning(format_suggestions(suggestions))
-    meet_tip = MEET_LABEL_TIP if MEET_LABEL_TIP in suggestions else None
+    meet_tip = MEET_LABEL_TIP if MEET_LABEL_SUGGESTION in suggestions else None
     app.extensions["bestyet_data"] = Data(client)
     errors.register(app, config)
     app.add_template_filter(marks.format_value, "mark")

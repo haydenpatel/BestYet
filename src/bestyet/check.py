@@ -8,7 +8,9 @@ things. Findings are plain sentences that name the table, column or page, in two
   that ``bestyet-init`` does not change ends with ``IN_GRIST``;
 - suggestions, which do not: display only (the column a Ref shows, or a ``display_only``
   column that is missing or has another formula). The ones about the meet label read as
-  ``MEET_LABEL_TIP``, listed once.
+  ``MEET_LABEL_SUGGESTION``, listed once.
+
+The Meets.Label formula is built from the ``BESTYET_LABEL_KEY_END`` setting (``label_key_end``).
 
 ``bestyet-init`` changes formulas, trigger settings and shown columns (``drifts``). A column
 listed in ``BESTYET_KEEP_COLUMNS`` is left out of both: its values are accepted as they are.
@@ -19,6 +21,7 @@ sensitive in the contract). Tables that are not part of the contract are ignored
 
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
+from datetime import date
 
 from bestyet import schema
 from bestyet.grist import GristClient
@@ -33,9 +36,13 @@ SUGGESTION_HINT = (
 )
 
 
-MEET_LABEL_TIP = "Tip: to tell same-named meets apart in Grist, run bestyet-init."
-# Suggestions that read as the tip: Meets.Label missing, Results.Meet not showing it.
-_TIPS = {("Meets.Label", "missing"): MEET_LABEL_TIP, ("Results.Meet", "shows"): MEET_LABEL_TIP}
+MEET_LABEL_SUGGESTION = "Grist's meet picker can't tell same-named meets apart"
+MEET_LABEL_TIP = "Tip: to tell same-named meets apart in Grist, run bestyet-init."  # the app's
+# Suggestions that read as MEET_LABEL_SUGGESTION: Meets.Label missing, Results.Meet not showing it.
+_TIPS = {
+    ("Meets.Label", "missing"): MEET_LABEL_SUGGESTION,
+    ("Results.Meet", "shows"): MEET_LABEL_SUGGESTION,
+}
 
 
 @dataclass
@@ -234,10 +241,12 @@ def find_differences(
     columns: Mapping[str, Mapping[str, Mapping]],
     pages: Collection[str],
     keep: Collection[str] = (),
+    label_key_end: date = schema.DEFAULT_LABEL_KEY_END,
 ) -> Findings:
     """Pure comparison. `tables` is Grist's table list, `columns` maps table id to
-    {column id: fields} for the tables in the document, `pages` are non-raw page names and
-    `keep` the "Table.Column" names whose formula, trigger and shown column are left alone."""
+    {column id: fields} for the tables in the document, `pages` are non-raw page names,
+    `keep` the "Table.Column" names whose formula, trigger and shown column are left alone and
+    `label_key_end` the end date of the Meets.Label key."""
     out = Findings()
     ids = {t["id"]: t for t in tables}
     s = schema.SUMMARY
@@ -268,7 +277,7 @@ def find_differences(
             out.differences.append(f"{where}: column {wanted!r} is missing")
         return True
 
-    for table in schema.TABLES:
+    for table in schema.contract_tables(label_key_end):
         cols = table_cols(table.id)
         if cols is None:
             continue
@@ -309,7 +318,11 @@ def page_names(client: GristClient) -> list[str]:
     return [f["name"] for f in views if f.get("type") != "raw_data" and f.get("name") is not None]
 
 
-def check_document(client: GristClient, keep: Collection[str] = ()) -> Findings:
+def check_document(
+    client: GristClient,
+    keep: Collection[str] = (),
+    label_key_end: date = schema.DEFAULT_LABEL_KEY_END,
+) -> Findings:
     """Read the document (GET only) and compare it with the contract."""
     tables = client.tables()
     wanted = {t.id.lower() for t in schema.TABLES} | {schema.SUMMARY.id.lower()}
@@ -318,12 +331,16 @@ def check_document(client: GristClient, keep: Collection[str] = ()) -> Findings:
         for t in tables
         if t["id"].lower() in wanted
     }
-    return find_differences(tables, columns, page_names(client), keep)
+    return find_differences(tables, columns, page_names(client), keep, label_key_end)
 
 
-def require_contract(client: GristClient, keep: Collection[str] = ()) -> list[str]:
+def require_contract(
+    client: GristClient,
+    keep: Collection[str] = (),
+    label_key_end: date = schema.DEFAULT_LABEL_KEY_END,
+) -> list[str]:
     """Raise ContractError unless the document matches the contract; return the suggestions."""
-    findings = check_document(client, keep)
+    findings = check_document(client, keep, label_key_end)
     if findings.differences:
         raise ContractError(findings.differences)
     return findings.suggestions
