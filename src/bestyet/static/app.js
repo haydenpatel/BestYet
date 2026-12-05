@@ -8,15 +8,26 @@
   var chosen, timer;
   var leaving; // set while a tapped Reload waits to be painted
 
-  // Each history entry htmx makes notes the page behind it (`back`) and how far it is scrolled
-  // (`scroll`). The notes live in the entry's state, which outlasts the reload on Back and Forward
-  // (below). htmx overwrites an entry's state when it leaves or replaces it, so a copy is kept here
-  // to write back.
+  // Each history entry htmx makes notes the pages behind it, nearest first (`behind`, as far back
+  // as entries made by htmx go), and how far it is scrolled (`scroll`). The notes live in the
+  // entry's state, which outlasts the reload on Back and Forward (below). htmx overwrites an
+  // entry's state when it leaves or replaces it, so a copy is kept here to write back.
+  var MOST_BEHIND = 50; // as many entries as a browser keeps
   var notes = Object.assign({}, history.state);
   var pending; // the notes for the entry htmx is about to make
   function note(values) {
     notes = values;
     history.replaceState(Object.assign({ htmx: true }, values), "");
+  }
+  function behind() {
+    return notes.behind || [];
+  }
+
+  // How many steps back the nearest entry for `path` is, if it is still there; else 0. Not after a
+  // relaunch, say, when the notes outlast the entries.
+  function stepsBackTo(path) {
+    var steps = behind().indexOf(path) + 1;
+    return steps && history.length > steps ? steps : 0;
   }
 
   // Back or Forward to a page loaded by htmx puts it where it was scrolled (the reload below hands
@@ -35,12 +46,12 @@
   window.addEventListener("scroll", function () {
     clearTimeout(scrolled);
     scrolled = setTimeout(function () {
-      note({ back: notes.back, scroll: window.scrollY });
+      note({ behind: notes.behind, scroll: window.scrollY });
     }, 200);
   });
 
-  // Set while going up to the page behind by Back (a [data-up] link, below), until a page is
-  // shown or left.
+  // Set while going back to the page behind (a [data-up] link or a saved edit, below), until a
+  // page is shown or left.
   var goingUp = false;
   function stopGoingUp() {
     goingUp = false;
@@ -71,12 +82,13 @@
   }
 
   // A message over the foot of the page, taken away again by an empty text. Its Reload link retries
-  // by loading `path` as a whole page, for use without browser UI.
+  // by loading `path` as a whole page, for use without browser UI; with no path it is hidden.
   function warn(text, path) {
     var notice = document.querySelector("[data-load-failed]");
     notice.querySelector("p").textContent = text;
     var link = notice.querySelector("a");
     if (path) link.href = path;
+    link.hidden = !path;
     showReloading(link, false);
     leaving = null; // a reload still waiting is dropped
     notice.hidden = !text;
@@ -85,7 +97,7 @@
   // No longer waiting: the bar, the dimming and the highlight go.
   function done() {
     clearTimeout(timer);
-    root.classList.remove("loading");
+    root.classList.remove("loading", "saving");
     announce("");
     if (chosen) {
       chosen.classList.remove("chosen");
@@ -101,10 +113,20 @@
     });
   }
 
+  function sending(detail) {
+    return detail.requestConfig.verb !== "get";
+  }
+
   function failed(event) {
     resetDropdown();
     // _switcher.js hides it on the way to the remembered athlete
     document.querySelector("main").style.visibility = "";
+    // A form keeps what was typed: sending it again is the retry. If it did reach Grist, a new
+    // meet sent again is refused as a duplicate.
+    if (sending(event.detail)) {
+      warn("Could not save. Check the connection and try again.");
+      return;
+    }
     warn(
       "Could not load the page. Check the connection and try again.",
       event.detail.pathInfo.finalRequestPath
@@ -125,21 +147,25 @@
       if (!control) return;
       if (event.shiftKey || event.altKey) {
         event.stopImmediatePropagation(); // for the browser: htmx leaves only Ctrl and Cmd to it
-      } else if (root.classList.contains("loading") && controlFor(control) !== chosen) {
+      } else if (
+        (root.classList.contains("loading") || root.classList.contains("saving")) &&
+        controlFor(control) !== chosen
+      ) {
         event.preventDefault(); // dimmed: also for the keyboard
         event.stopImmediatePropagation();
       } else if (control.matches("[data-up]") && !event.metaKey && !event.ctrlKey) {
-        // Up to the page behind: the same as Back, when the notes say it is Meets and there is an
-        // entry to go back to (not after a relaunch, say). Otherwise htmx loads it in place of
-        // this one (hx-replace-url), so Back from there never returns here.
+        // Up to the page the link leads to (Meets, or the meet a form was opened from): back to
+        // its nearest entry, however far behind, as Back would go. Otherwise htmx loads it in
+        // place of this one (hx-replace-url), so Back from there never returns here.
+        var steps = stepsBackTo(control.getAttribute("href"));
         if (goingUp) {
           event.preventDefault(); // a second tap would go on past it
           event.stopImmediatePropagation();
-        } else if (notes.back === control.getAttribute("href") && history.length > 1) {
+        } else if (steps) {
           event.preventDefault();
           event.stopImmediatePropagation();
           goingUp = true;
-          history.back();
+          history.go(-steps);
         }
       }
     },
@@ -184,14 +210,19 @@
     done();
     warn("");
     request = event.detail.xhr;
+    var saving = sending(event.detail);
     // Loading the page already shown only refreshes it.
-    if (event.detail.pathInfo.finalRequestPath === location.pathname + location.search) return;
+    var path = event.detail.pathInfo.finalRequestPath;
+    if (!saving && path === location.pathname + location.search) return;
     chosen = controlFor(event.detail.elt);
     chosen.classList.add("chosen");
     chosen.parentElement.classList.add("choosing");
+    // A form being sent: other controls are dimmed and ignore taps at once, so nothing leaves the
+    // page with the save still running. The bar still waits.
+    if (saving) root.classList.add("saving");
     timer = setTimeout(function () {
       root.classList.add("loading");
-      announce("Loading");
+      announce(saving ? "Saving" : "Loading");
     }, SHOW_AFTER);
   });
 
@@ -205,12 +236,28 @@
   document.addEventListener("htmx:sendError", failed);
   document.addEventListener("htmx:timeout", failed);
 
+  // A saved form that opens the page behind it (an edit opened from its meet) goes back to that
+  // entry, which loads again (popstate, above), rather than adding a second copy of it.
   // Error pages are swapped in like any other. A response that is not one of the app's pages has
-  // nothing to swap in, so the browser loads it.
+  // nothing to swap in, so the browser loads it; for a form, that would lose what was typed, so it
+  // counts as a failed send.
   document.addEventListener("htmx:beforeSwap", function (event) {
+    var info = event.detail.pathInfo;
+    if (
+      sending(event.detail) &&
+      event.detail.xhr.status === 200 &&
+      info.responsePath !== info.finalRequestPath && // the form was saved: it was sent on
+      stepsBackTo(info.responsePath) === 1 // the page right behind
+    ) {
+      event.detail.shouldSwap = false;
+      goingUp = true;
+      history.back();
+      return;
+    }
     if (event.detail.serverResponse.indexOf('id="page"') === -1) {
       event.detail.shouldSwap = false;
-      location.assign(event.detail.pathInfo.finalRequestPath);
+      if (sending(event.detail)) failed(event);
+      else location.assign(event.detail.pathInfo.finalRequestPath);
     }
   });
 
@@ -222,12 +269,14 @@
     if (first || path === location.pathname + location.search) {
       event.detail.history.type = "replace";
     }
-    // A replaced entry keeps the page behind it. One left behind keeps how far it was scrolled.
+    // A replaced entry keeps the pages behind it. One left behind keeps how far it was scrolled,
+    // and is behind the new one.
     if (event.detail.history.type === "replace") {
-      pending = { back: notes.back };
+      pending = { behind: notes.behind };
     } else {
-      note({ back: notes.back, scroll: window.scrollY });
-      pending = { back: location.pathname + location.search };
+      note({ behind: notes.behind, scroll: window.scrollY });
+      var trail = [location.pathname + location.search].concat(behind());
+      pending = { behind: trail.slice(0, MOST_BEHIND) };
     }
   });
 

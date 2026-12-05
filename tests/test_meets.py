@@ -5,7 +5,7 @@ import pytest
 
 from bestyet import dates
 
-EMPTY = "No meets yet. Add them in Grist."
+EMPTY = "No meets yet. Add one with + New."
 
 
 @pytest.fixture(autouse=True)
@@ -130,7 +130,10 @@ def test_names_and_locations_are_escaped(fake, web):
 def test_the_page_is_titled_and_its_tab_marked(web):
     html = web.get("/meets").text
     assert "<title>Meets - BestYet</title>" in html
-    assert "<h1>Meets</h1>" in html
+    assert (
+        '<h1>Meets</h1>\n        <a class="button small" href="/meets/new" aria-label="New meet">'
+        "+ New</a>" in html
+    )
     tabs = re.findall(r'<a id="tab-\w+" href="([^"]*)"([^>]*)>([^<]*)</a>', html)
     assert tabs == [
         ("/", ' aria-label="Personal Bests"', "PBs"),
