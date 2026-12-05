@@ -14,6 +14,8 @@ from bestyet.init_plan import Plan, implement_event_names
 from bestyet.init_steps import (
     DEFAULT_TABLE,
     AddColumns,
+    ChangeColumns,
+    ColumnChange,
     CreateSummaryPage,
     CreateTable,
     LoadDemoData,
@@ -42,7 +44,7 @@ class PartialFailure(InitError):
 
     @property
     def rerun_safe(self) -> bool:
-        """A plain re-run (which only adds) fixes it: the failure was a Grist call."""
+        """A plain re-run fixes it: the failure was a Grist call."""
         return isinstance(self.error, GristError)
 
     def _incomplete(self) -> list[tuple[str, list[str]]]:
@@ -88,7 +90,16 @@ def error_report(
 
 # Plan and summary text: what the user cares about, grouped, not one line per internal step.
 
-GROUPS = ("Tables", "Calculated columns", "Personal bests", "Display", "Pre-loaded data", "Other")
+CHANGES = "Changes to existing columns"
+GROUPS = (
+    "Tables",
+    "Calculated columns",
+    "Personal bests",
+    "Display",
+    CHANGES,
+    "Pre-loaded data",
+    "Other",
+)
 
 
 def grouped(
@@ -139,6 +150,8 @@ def grouped(
                 if past
                 else "Show names instead of ids in the Ref columns"
             )
+        elif isinstance(s, ChangeColumns):
+            out[CHANGES].extend(_change_text(s.table, c, past, hidden) for c in s.changes)
         elif isinstance(s, SeedEvents):
             example.append(_seed_events_text(s, past))
         elif isinstance(s, SeedImplements):
@@ -149,6 +162,32 @@ def grouped(
     if behind_the_scenes and not any(out.values()):
         out["Other"].append("Update the existing tables (calculated columns, names in Ref columns)")
     return [(g, lines) for g, lines in out.items() if lines]
+
+
+def _change_text(table: str, change: ColumnChange, past: bool, hidden: bool) -> str:
+    """One change to an existing column. The plan shows before and after; a report (`past` or
+    `hidden`) says only what the change is."""
+    name = f"{table}.{change.column.id}"
+    if past or hidden:
+        verb = "Changed" if past else "Change"
+        if change.kind == "formula":
+            return f"{verb} the formula of {name}"
+        what = f"show {change.after}" if change.kind == "shows" else f"recalculate {change.after}"
+        return f"{verb} {name} to {what}"
+    if change.kind == "shows":
+        return f"{name}: show {change.after} (now {change.before})"
+    if change.kind == "recalc":
+        return f"{name}: recalculate {change.after} (now {change.before})"
+    return "\n".join(
+        [f"{name}: change the formula", *_formula_lines("now", change.before or "(none)")]
+        + _formula_lines("new", change.after)
+    )
+
+
+def _formula_lines(label: str, formula: str) -> list[str]:
+    """A formula under its label, indented to sit under a plan line."""
+    first, *rest = formula.strip().splitlines() or [""]
+    return [f"        {label}: {first}", *(f"             {line}" for line in rest)]
 
 
 def _seed_text(noun: str, add: int, have: int, past: bool) -> str:
@@ -208,6 +247,10 @@ def done_message(applied: Sequence[Step], doc: tuple[str, str] | None) -> str:
     parts += [f"missing columns in {_the_tables(columns)}"] if columns else []
     parts += [f"the {p!r} page" for p in pages]
     parts += ["pre-loaded data"] if example else []
+    changed = sum(len(s.changes) for s in applied if isinstance(s, ChangeColumns))
+    if changed:
+        what = f"{changed} change{'' if changed == 1 else 's'} to existing columns"
+        return f"Done. Added {_and(parts)} and made {what}." if parts else f"Done. Made {what}."
     if not parts:
         parts = ["the missing behind-the-scenes parts"]
     return f"Done. Added {_and(parts)}."
@@ -247,7 +290,7 @@ def rerun_hint(doc_id: str) -> str:
     return (
         f"The document was created (id {doc_id}). To continue, re-run without --create and "
         f"with GRIST_DOC_ID={doc_id} (add --allow-existing-tables if {DEFAULT_TABLE} is still "
-        "there); it only adds what is missing."
+        "there); it adds what is missing."
     )
 
 
@@ -271,7 +314,7 @@ def next_steps_after_create(
         _fix_step(rerun_safe),
         _settings_line(doc_id, old_doc_id),
         "Then run bestyet-init again (without --create)"
-        + ("; it only adds what is missing." if rerun_safe else "."),
+        + ("; it adds what is missing." if rerun_safe else "."),
     ]
     if table1_left:
         steps.append(
@@ -363,7 +406,8 @@ def _show_plan(plan: Plan, new_doc: tuple[str, str] | None, args: argparse.Names
     """Print notes, conflicts and the whole plan. Returns False when there is nothing to do."""
     if plan.notes:
         _print_bullets(
-            "Left as is (differs from the contract; this script never changes existing columns):",
+            "Left as is (differs from the contract; this script never changes a column's type, "
+            "or whether it is a formula column):",
             plan.notes,
             out,
         )

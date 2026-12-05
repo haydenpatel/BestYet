@@ -22,10 +22,7 @@ class ContractError(Exception):
 
 
 # Printed under the differences, by `bestyet-init --check` and when the app refuses to start.
-FIX_HINT = (
-    "Running bestyet-init without --check adds what is missing; other differences "
-    "(a changed type or name, say) need fixing in Grist."
-)
+FIX_HINT = "To fix them, run bestyet-init: it shows its plan before changing anything."
 
 
 def format_differences(differences: list[str]) -> str:
@@ -41,6 +38,20 @@ def _find(ids: Collection[str], wanted: str) -> tuple[str | None, str | None]:
         return wanted, None
     other = next((i for i in ids if i.lower() == wanted.lower()), None)
     return None, other
+
+
+def same_formula(have: object, want: str) -> bool:
+    """Whether two formulas match, ignoring surrounding blank space and line ends."""
+
+    def norm(text: object) -> list[str]:
+        return [line.rstrip() for line in str(text or "").strip().splitlines()]
+
+    return norm(have) == norm(want)
+
+
+def dep_refs(fields: Mapping) -> list[int]:
+    """The sorted column refs of a trigger column's `recalcDeps` (Grist sends ["L", ref, ...])."""
+    return sorted(d for d in fields.get("recalcDeps") or [] if isinstance(d, int))
 
 
 def _column_differences(
@@ -60,13 +71,16 @@ def _column_differences(
         elif bool(fields.get("isFormula")) != column.is_formula:
             kind = "a formula column" if column.is_formula else "a trigger-formula column"
             out.append(f"{name} should be {kind}")
-        elif column.recalc_deps:
-            want = sorted(refs[where][d] for d in column.recalc_deps if d in refs.get(where, {}))
-            deps = fields.get("recalcDeps") or []
-            have = sorted(d for d in deps if isinstance(d, int))
-            if fields.get("recalcWhen") != column.recalc_when or have != want:
-                names = " or ".join(column.recalc_deps)
-                out.append(f"{name} should recalculate when {names} changes")
+        else:
+            if not same_formula(fields.get("formula"), column.formula):
+                out.append(f"{name} has a different formula from the contract")
+            if column.recalc_deps:
+                want = sorted(
+                    refs[where][d] for d in column.recalc_deps if d in refs.get(where, {})
+                )
+                if fields.get("recalcWhen") != column.recalc_when or dep_refs(fields) != want:
+                    names = " or ".join(column.recalc_deps)
+                    out.append(f"{name} should recalculate when {names} changes")
     if column.visible_col and column.ref_table:
         want_ref = refs.get(column.ref_table, {}).get(column.visible_col)
         if want_ref is not None and fields.get("visibleCol") != want_ref:

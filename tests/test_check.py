@@ -184,6 +184,16 @@ def test_formula_and_trigger_settings_are_checked():
     assert "Results.Date has type Any, contract says Date" in found
 
 
+def test_a_different_formula_is_reported():
+    fake = initialised()
+    fake.tables["Meets"]["ResultCount"]["formula"] = "0"
+    fake.tables["Results"]["Grade"]["formula"] = "$Athlete.Name"
+    assert differences(fake) == [
+        "Meets.ResultCount has a different formula from the contract",
+        "Results.Grade has a different formula from the contract",
+    ]
+
+
 def test_trigger_with_wrong_dependency_is_reported():
     fake = initialised()
     fake.tables["Results"]["Grade"]["recalcDeps"] = ["L", fake.ref("Results", "Event")]
@@ -232,7 +242,7 @@ def test_cli_check_lists_every_difference_and_fails(capsys):
     assert main(["--check"], ENV, fake.transport) == 1
     captured = capsys.readouterr()
     assert "3 differences" in captured.out
-    assert "Running bestyet-init without --check adds what is missing" in captured.out
+    assert "To fix them, run bestyet-init: it shows its plan" in captured.out
     assert "the document has 3 differences from the contract" in captured.err
     assert "Results: column 'Mark' is missing" in captured.out
     assert f"table {schema.SUMMARY.id!r} is missing" in captured.out
@@ -301,7 +311,7 @@ def test_app_refuses_to_start_without_the_summary_table_and_points_to_the_init_s
     message = e.value.format_message()
     assert f"table {schema.SUMMARY.id!r} is missing" in message
     assert message.endswith(FIX_HINT)
-    assert "Running bestyet-init without --check adds what is missing" in message
+    assert "To fix them, run bestyet-init: it shows its plan" in message
 
 
 def test_app_startup_reports_grist_failure_without_the_key():

@@ -10,6 +10,7 @@ from fake_grist import BASE, DOC, KEY, FakeGrist
 import bestyet
 from bestyet import schema
 from bestyet.init_grist import main
+from bestyet.init_steps import column_payload
 
 ENV = {"GRIST_URL": BASE, "GRIST_DOC_ID": DOC, "GRIST_API_KEY": KEY}
 ENV_NO_DOC = {k: v for k, v in ENV.items() if k != "GRIST_DOC_ID"}
@@ -45,26 +46,38 @@ class Interrupting(Stdin):
         raise KeyboardInterrupt
 
 
+def _contract_fields(column, refs, table):
+    """A column's fields as the init script leaves them: formula, triggers and names shown."""
+    fields = dict(column_payload(column)["fields"])
+    fields["colRef"] = refs[(table, column.id)]
+    if column.recalc_deps:
+        fields["recalcDeps"] = ["L", *(refs[(table, d)] for d in column.recalc_deps)]
+    if column.visible_col:
+        fields["visibleCol"] = refs[(column.ref_table, column.visible_col)]
+    return fields
+
+
 def full_tables():
-    """A fully initialised document: contract tables, summary table, names shown."""
-    tables = {
-        t.id: {
-            c.id: {"type": c.type, **({"visibleCol": 1} if c.visible_col else {})}
-            for c in t.columns
-        }
-        for t in schema.TABLES
+    """A fully initialised document: contract tables, summary table, formulas set, names shown.
+    Every column carries its `colRef` (full_fake keeps them)."""
+    s = schema.SUMMARY
+    source = {c.id: c for c in schema.table(s.source_table).columns}
+    group = [
+        schema.Column(
+            g, source[g].type, ref_table=source[g].ref_table, visible_col=source[g].visible_col
+        )
+        for g in s.group_by
+    ]
+    layout = [(t.id, t.columns) for t in schema.TABLES]
+    layout.append((s.id, (*group, schema.Column("count", "Int"), *s.columns)))
+    refs = {}
+    for table, columns in layout:
+        for c in columns:
+            refs[(table, c.id)] = len(refs) + 1
+    return {
+        table: {c.id: _contract_fields(c, refs, table) for c in columns}
+        for table, columns in layout
     }
-    tables[schema.SUMMARY.id] = {"count": {"type": "Int"}}
-    tables[schema.SUMMARY.id].update(
-        {
-            c.id: {"type": c.type, **({"visibleCol": 1} if c.visible_col else {})}
-            for c in schema.SUMMARY.columns
-        }
-    )
-    tables[schema.SUMMARY.id].update(
-        {g: {"type": "Ref:X", "visibleCol": 1} for g in schema.SUMMARY.group_by[:2]}
-    )
-    return tables
 
 
 def full_fake(tables=None):
@@ -78,6 +91,20 @@ def full_fake(tables=None):
     fake.summary_tables.add(schema.SUMMARY.id)
     fake.views[1] = schema.SUMMARY.page
     return fake
+
+
+OLD_RESULT_COUNT = "len(Results.lookupRecords(Meet=$id)) - 1"  # invented, outdated formula
+
+
+def drifted_tables():
+    """A full document whose contract columns differ in each way the init script changes:
+    a trigger's dependencies, a formula, and the column a Ref shows."""
+    tables = full_tables()
+    results = tables["Results"]
+    results["Implement"]["recalcDeps"] = ["L", results["Event"]["colRef"]]
+    tables["Meets"]["ResultCount"]["formula"] = OLD_RESULT_COUNT
+    results["Meet"]["visibleCol"] = tables["Meets"]["Location"]["colRef"]
+    return tables
 
 
 def incomplete_fake(*, table="Meets", column=None):

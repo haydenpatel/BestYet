@@ -37,6 +37,11 @@ class FakeGrist:
         self.views: dict[int, str] = {}  # page (view) ref -> name
         self.refs: dict[tuple[str, str], int] = {}  # (table id, column id) -> colRef
         self.next_ref = 100
+        for t, cols in self.tables.items():  # a column given with its colRef keeps it
+            for c, f in cols.items():
+                if "colRef" in f:
+                    self.refs[(t, c)] = f["colRef"]
+                    self.next_ref = max(self.next_ref, f["colRef"])
         self.display: dict[tuple[str, int], str] = {}  # (table, colRef) -> display formula
         self.orgs = orgs if orgs is not None else [{"id": 1, "name": "Org One"}]
         self.workspaces = (

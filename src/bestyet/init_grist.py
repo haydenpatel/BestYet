@@ -1,13 +1,14 @@
 """Init script: set up a Grist document so the schema contract is satisfied.
 
 Run as ``python -m bestyet.init_grist`` (or ``bestyet-init``). It diffs ``schema.TABLES``
-against the document and applies only additions through the REST API: missing tables, columns,
-the PB summary table with its page, and ``visibleCol`` on Ref columns where it is unset. It
-never drops, renames, retypes or overwrites; the one exception is Grist's own empty default
-table in a document this run created (``remove_default_table``). The plan is printed first and
-applied after confirmation (``--yes`` skips the prompt; without a terminal ``--yes`` or
-``--dry-run`` is required). ``--check`` instead reads the document (GET only), reports every
-difference from the contract (``bestyet.check``) and exits non-zero on any.
+against the document and applies the differences through the REST API: missing tables,
+columns, the PB summary table with its page, ``visibleCol`` on Ref columns, and changes to
+existing contract columns whose formula, trigger settings or shown column differ from the
+contract. It never drops, renames or retypes, and changes no rows; the one exception is Grist's
+own empty default table in a document this run created (``remove_default_table``). The plan is
+printed first and applied after confirmation (``--yes`` skips the prompt; without a terminal
+``--yes`` or ``--dry-run`` is required). ``--check`` instead reads the document (GET only),
+reports every difference from the contract (``bestyet.check``) and exits non-zero on any.
 
 Seed rows are opt-in plan steps: ``--seed-events``, ``--seed-implements`` (which adds only the
 events its rows use) and ``--demo-data`` (the last step; refused unless Athletes, Meets and
@@ -76,7 +77,7 @@ def parse_args(argv: Sequence[str] | None, can_ask: bool = False) -> argparse.Na
     """`can_ask`: in a terminal a missing --workspace is asked for, not an error."""
     p = argparse.ArgumentParser(
         prog="bestyet-init",
-        description="Add the BestYet tables and columns to a Grist document. Only adds.",
+        description="Set up a Grist document for BestYet, or bring it up to date.",
     )
     p.add_argument("--create", action="store_true", help="create a new empty document first")
     p.add_argument("--workspace", help="workspace id or name (with --create)")
@@ -341,7 +342,7 @@ def _set_up_existing(client: GristClient, config: Config, args: argparse.Namespa
         if args.settings_id:
             steps.append(_settings_line(args.settings_id, args.old_doc_id))
         if e.rerun_safe:
-            steps.append("Then run bestyet-init again; it only adds what is missing.")
+            steps.append("Then run bestyet-init again; it adds what is missing.")
         raise ErrorReport(e.report(config, steps)) from None
     except KeyboardInterrupt:
         raise Interrupted("aborted; re-run to add what is still missing") from None

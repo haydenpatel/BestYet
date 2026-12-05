@@ -80,22 +80,43 @@ class AddColumns(Step):
         triggers = [c for c in self.columns if c.recalc_deps]
         _check_ids(sent, client.add_columns(self.table, [column_payload(c) for c in self.columns]))
         if triggers:
-            # After the add: a trigger can depend on a column created in the same step.
+            # After the add: a trigger can depend on a column created in the same step. If this
+            # update fails, a re-run sees the missing dependency and plans it as a change.
             refs = {i: c["fields"]["colRef"] for i, c in _refs(client, self.table).items()}
-            # A reference list is sent as ["L", ref, ...]; the column API wants it in an update.
-            updates = [
-                {"id": c.id, "fields": {"recalcDeps": ["L", *(refs[d] for d in c.recalc_deps)]}}
-                for c in triggers
-            ]
-            try:
-                client.update_columns(self.table, updates)
-            except GristError as e:
-                names = ", ".join(f"{self.table}.{c.id}" for c in triggers)
-                raise InitError(
-                    f"{e}. Created without its trigger dependency: {names}. A re-run leaves "
-                    "existing columns alone: set the trigger columns in Grist, or remove them "
-                    "and re-run"
-                ) from None
+            client.update_columns(
+                self.table, [{"id": c.id, "fields": _recalc_fields(c, refs)} for c in triggers]
+            )
+
+
+def _recalc_fields(column: schema.Column, refs: Mapping[str, int]) -> dict:
+    """A trigger column's recalc settings for a column update. A reference list is sent as
+    ["L", ref, ...]; the column API wants it in an update, not in the create call."""
+    return {
+        "recalcWhen": column.recalc_when,
+        "recalcDeps": ["L", *(refs[d] for d in column.recalc_deps or ())],
+    }
+
+
+def _show(client: GristClient, table: str, items: Sequence[tuple[str, str, str]]) -> None:
+    """Make Ref columns show a target column: (column id, target table id, target column id)."""
+    if not items:
+        return
+    have = _refs(client, table)
+    targets: dict[str, dict[str, dict]] = {}
+    updates = []
+    for column, target_table, target_column in items:
+        cols = targets.setdefault(target_table, _refs(client, target_table))
+        updates.append(
+            {"id": column, "fields": {"visibleCol": cols[target_column]["fields"]["colRef"]}}
+        )
+    client.update_columns(table, updates)
+    # visibleCol alone does not make Grist show the names; it needs a display column.
+    client.apply(
+        [
+            ["SetDisplayFormula", table, None, have[c]["fields"]["colRef"], f"${c}.{t}"]
+            for c, _, t in items
+        ]
+    )
 
 
 @dataclass(frozen=True)
@@ -107,30 +128,52 @@ class SetVisibleCols(Step):
 
     def apply(self, client: GristClient) -> None:
         have = _refs(client, self.table)
-        targets: dict[str, dict[str, dict]] = {}
-        updates = []
-        for column, target_table, target_column in self.items:
-            if have[column]["fields"].get("visibleCol"):  # re-checked: never overwrite a choice
-                continue
-            cols = targets.setdefault(target_table, _refs(client, target_table))
-            ref = cols[target_column]["fields"]["colRef"]
-            updates.append({"id": column, "fields": {"visibleCol": ref}})
-        if updates:
-            client.update_columns(self.table, updates)
-            # visibleCol alone does not make Grist show the names; it needs a display column.
-            client.apply(
-                [
-                    [
-                        "SetDisplayFormula",
-                        self.table,
-                        None,
-                        have[c]["fields"]["colRef"],
-                        f"${c}.{t}",
-                    ]
-                    for c, _, t in self.items
-                    if any(u["id"] == c for u in updates)
-                ]
-            )
+        # Re-checked: one set since the plan was shown is left for a later run's plan.
+        _show(
+            client,
+            self.table,
+            [i for i in self.items if not have[i[0]]["fields"].get("visibleCol")],
+        )
+
+
+@dataclass(frozen=True)
+class ColumnChange:
+    """One difference between an existing column and the contract. `kind` is "formula",
+    "recalc" or "shows"; `before` and `after` are for the plan's wording only."""
+
+    column: schema.Column
+    kind: str
+    before: str
+    after: str
+
+
+@dataclass(frozen=True)
+class ChangeColumns(Step):
+    """Bring existing columns of one table up to the contract: their formula, their trigger
+    settings or the column a Ref shows. Sets the contract values; changes no rows or types."""
+
+    table: str
+    changes: tuple[ColumnChange, ...]
+
+    def apply(self, client: GristClient) -> None:
+        refs = {i: c["fields"]["colRef"] for i, c in _refs(client, self.table).items()}
+        fields: dict[str, dict] = {}
+        for ch in self.changes:
+            if ch.kind == "formula":
+                fields.setdefault(ch.column.id, {})["formula"] = ch.column.formula
+            elif ch.kind == "recalc":
+                fields.setdefault(ch.column.id, {}).update(_recalc_fields(ch.column, refs))
+        if fields:
+            client.update_columns(self.table, [{"id": i, "fields": f} for i, f in fields.items()])
+        _show(
+            client,
+            self.table,
+            [
+                (ch.column.id, ch.column.ref_table, ch.column.visible_col)
+                for ch in self.changes
+                if ch.kind == "shows"
+            ],
+        )
 
 
 @dataclass(frozen=True)
