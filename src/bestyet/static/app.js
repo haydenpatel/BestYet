@@ -39,23 +39,23 @@
     }, 200);
   });
 
-  // Set while going up to the page behind by Back (a [data-up] link, below): the timer that loads
-  // it instead if Back goes nowhere. Back to an entry of this page stops it at once (popstate),
-  // and a page that is left does not keep it, in case it is shown again.
-  var goingUp;
+  // Set while going up to the page behind by Back (a [data-up] link, below), until a page is
+  // shown or left.
+  var goingUp = false;
   function stopGoingUp() {
-    clearTimeout(goingUp);
-    goingUp = null;
+    goingUp = false;
   }
   window.addEventListener("pagehide", stopGoingUp);
+  document.addEventListener("htmx:afterSettle", stopGoingUp);
 
   // Back and Forward between the app's pages load the page again, as htmx would here, but without
   // htmx first overwriting the state of the entry gone to. Its handler is set up when the page has
   // loaded, so after this one.
   window.addEventListener("popstate", function (event) {
     clearTimeout(scrolled); // its scroll belongs to the page left
-    if (!event.state || !event.state.htmx) return stopGoingUp();
-    clearTimeout(goingUp); // still set, so taps wait for the reload
+    stopGoingUp();
+    notes = Object.assign({}, event.state); // the entry gone to: a tap before the reload goes by it
+    if (!event.state || !event.state.htmx) return;
     event.stopImmediatePropagation();
     history.scrollRestoration = "manual"; // for the entry gone to, until the reload restores it
     location.reload();
@@ -129,20 +129,16 @@
         event.preventDefault(); // dimmed: also for the keyboard
         event.stopImmediatePropagation();
       } else if (control.matches("[data-up]") && !event.metaKey && !event.ctrlKey) {
-        // Up to the page behind: the same as Back. Otherwise htmx loads it in place of this one
-        // (hx-replace-url), so Back from there never returns here. So does a note left from an
-        // earlier visit, after which Back goes nowhere.
+        // Up to the page behind: the same as Back, when the notes say it is Meets and there is an
+        // entry to go back to (not after a relaunch, say). Otherwise htmx loads it in place of
+        // this one (hx-replace-url), so Back from there never returns here.
         if (goingUp) {
           event.preventDefault(); // a second tap would go on past it
           event.stopImmediatePropagation();
-        } else if (notes.back === control.getAttribute("href")) {
+        } else if (notes.back === control.getAttribute("href") && history.length > 1) {
           event.preventDefault();
           event.stopImmediatePropagation();
-          goingUp = setTimeout(function () {
-            goingUp = null;
-            notes.back = null; // not known after all: the click loads the page in this one's place
-            control.click();
-          }, 500);
+          goingUp = true;
           history.back();
         }
       }
