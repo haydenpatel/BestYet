@@ -7,10 +7,10 @@ import httpx
 from flask import Flask, abort, redirect, render_template, request, url_for
 
 from bestyet import dates, errors, marks, meet_form, meets, pbs, result_form
-from bestyet.check import FIX_HINT, ContractError, require_contract
+from bestyet.check import ContractError, format_suggestions, keep_warnings, require_contract
 from bestyet.config import Config, ConfigError
 from bestyet.data import Data, Meet, current_data
-from bestyet.grist import GristClient, GristError
+from bestyet.grist import REQUEST_TIMEOUT, GristClient, GristError
 
 
 class StartupError(click.ClickException):
@@ -27,29 +27,41 @@ def create_app(
 
     With no `config`, it is read from the environment. Unless `verify` is False, the Grist
     document is checked against the schema contract first (read only, the same check as
-    `bestyet-init --check`), and a missing or invalid setting or a mismatch raises
-    `StartupError` with a message naming every problem. `transport` is for tests.
+    `bestyet-init --check`), and a missing or invalid setting or a difference raises
+    `StartupError` with a message naming every problem; suggestions are logged as warnings.
+    `transport` is for tests.
     """
     try:
         config = config or Config.from_env()
     except ConfigError as e:
         raise StartupError(str(e)) from None
+    suggestions: list[str] = []
+    if verify:
+        # The check may wait as long as the init script; requests later give up sooner.
+        with GristClient(
+            config.grist_url, config.grist_doc_id, config.grist_api_key, transport=transport
+        ) as check:
+            try:
+                suggestions = require_contract(check, config.keep_columns)
+            except ContractError as e:
+                raise StartupError(str(e)) from None
+            except GristError as e:
+                raise StartupError(f"Could not check the Grist document: {e}") from None
     # One client for the app's lifetime; it makes no request until it is used.
     client = GristClient(
-        config.grist_url, config.grist_doc_id, config.grist_api_key, transport=transport
+        config.grist_url,
+        config.grist_doc_id,
+        config.grist_api_key,
+        timeout=REQUEST_TIMEOUT,
+        transport=transport,
     )
-    try:
-        if verify:
-            require_contract(client)
-    except ContractError as e:
-        client.close()
-        raise StartupError(f"{e}\n{FIX_HINT}") from None
-    except GristError as e:
-        client.close()
-        raise StartupError(f"Could not check the Grist document: {e}") from None
 
     app = Flask(__name__)
     app.config["BESTYET"] = config
+    for warning in keep_warnings(config.keep_columns):
+        app.logger.warning(warning)
+    if suggestions:  # they do not stop the app
+        app.logger.warning(format_suggestions(suggestions))
     app.extensions["bestyet_data"] = Data(client)
     errors.register(app, config)
     app.add_template_filter(marks.format_value, "mark")
@@ -72,16 +84,18 @@ def create_app(
             abort(403, errors.OTHER_SITE)
 
     def find_meet(meet_id: int, all_meets: list[Meet]) -> Meet:
-        meet = next((m for m in all_meets if m.id == meet_id), None)
+        """The named meet with this id, else 404."""
+        meet = next((m for m in all_meets if m.id == meet_id and m.name), None)
         if meet is None:
             abort(404)
         return meet
 
-    def form_page(form, meet_id=None, status=200, problem=None):
+    def form_page(form, all_meets, meet_id=None, status=200, problem=None):
         page = render_template(
             "meet_form.html",
             form=form,
             meet_id=meet_id,
+            locations=meet_form.locations(all_meets),
             problem=problem,
             today=dates.today(config.tz),
         )
@@ -91,20 +105,21 @@ def create_app(
         """Check and save a sent form, then open the meet; or show the form again as sent."""
         data = current_data()
         form = meet_form.MeetForm.sent(request.form)
+        all_meets = []  # no suggestions if Grist could not be read
         try:
-            all_meets = data.meets()
+            all_meets = data.meets(unnamed=True)
             if meet_id is not None:
                 find_meet(meet_id, all_meets)
-            day = form.check(all_meets, meet_id)
+            day = form.check([m for m in all_meets if m.name], meet_id)
             if day is None:
-                return form_page(form, meet_id, 422)
+                return form_page(form, all_meets, meet_id, 422)
             if meet_id is not None:
                 data.update_meet(meet_id, form.name, day, form.location)
             else:
                 meet_id = data.add_meet(form.name, day, form.location)
         except GristError as e:
             app.logger.warning("Grist request failed (status %s, %s)", e.status, e.cause or "http")
-            return form_page(form, meet_id, 502, errors.grist_message(e, config))
+            return form_page(form, all_meets, meet_id, 502, errors.grist_message(e, config))
         return redirect(url_for("meet_detail", meet_id=meet_id), 303)
 
     @app.get("/")
@@ -138,7 +153,8 @@ def create_app(
 
     @app.get("/meets/new")
     def new_meet():
-        return form_page(meet_form.new(current_data().meets(), dates.today(config.tz)))
+        all_meets = current_data().meets(unnamed=True)
+        return form_page(meet_form.new(dates.today(config.tz)), all_meets)
 
     @app.post("/meets/new")
     def add_meet():
@@ -146,8 +162,9 @@ def create_app(
 
     @app.get("/meets/<int:meet_id>/edit")
     def edit_meet(meet_id: int):
-        meet = find_meet(meet_id, current_data().meets())
-        return form_page(meet_form.MeetForm.of(meet), meet_id)
+        all_meets = current_data().meets(unnamed=True)
+        meet = find_meet(meet_id, all_meets)
+        return form_page(meet_form.MeetForm.of(meet), all_meets, meet_id)
 
     @app.post("/meets/<int:meet_id>/edit")
     def update_meet(meet_id: int):

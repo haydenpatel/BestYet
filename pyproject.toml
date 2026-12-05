@@ -7,9 +7,9 @@ name = "bestyet"
 version = "0.0.2"
 requires-python = ">=3.11"
 dependencies = [
-  "click>=8.1",
+  "click>=8.5.1",
   "flask>=3.1.3",
-  "httpx>=0.28.1",
+  "httpx>=0.29.0",
   "tzdata",
 ]
 
@@ -19,7 +19,7 @@ bestyet-init = "bestyet.init_grist:main"
 [project.optional-dependencies]
 dev = [
   "pytest>=9.2.0",
-  "ruff>=0.17.4",
+  "ruff>=0.17.6",
 ]
 
 [tool.setuptools.packages.find]

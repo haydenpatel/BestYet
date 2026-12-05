@@ -252,7 +252,7 @@ def guide(args: argparse.Namespace, config: Config, client_for, out, stdin) -> b
                         "Use it instead?"
                     )
                     if _ask_yes_no(out, question, stdin, default=True):
-                        create, doc_id = False, clash["id"]  # set that one up (it only adds)
+                        create, doc_id = False, clash["id"]  # set that one up instead
                         break
                     if given:
                         print("Nothing was changed.", file=out)

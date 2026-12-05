@@ -50,7 +50,7 @@ def test_the_form_for_a_chosen_athlete_asks_no_meet(web):
     assert '<p class="hint" id="mark-hint">Like 13.45, or m:ss.ss</p>' in html
     assert 'inputmode="numeric"' in html and "Place <span" in html
     assert ">Add result</button>" in html
-    assert 'href="/meets" aria-current="page">Meets</a>' in html
+    assert 'href="/meets" class="current" hx-replace-url="true" data-up>Meets</a>' in html
 
 
 def test_events_are_grouped_by_category_after_the_athletes_recent_ones(web):

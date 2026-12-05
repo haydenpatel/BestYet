@@ -1,8 +1,10 @@
 {% extends "base.html" %}
 {# New meet, or Edit meet when meet_id is set. Sent as a plain form, so it works without
-   scripting. htmx sends it as the page's other loads, with time for Grist's own 15 s to run out
-   first; the button is off while it is sent, and the form's own page is replaced in the history
-   by the meet it opens. #}
+   scripting: the server then opens the meet (303). htmx sends it as the page's other loads, with
+   time for a Grist call's own 5 s to run out first, and the button is off while it is sent. A new
+   meet replaces the form in the history; a saved edit goes back to the meet when that is the
+   page behind (app.js). Cancel goes up as "‹ Meets" does: back when the page it leads to is
+   behind, else in place of the form. #}
 {% set editing = meet_id is not none %}
 {% set title = "Edit meet" if editing else "New meet" %}
 {% block title %}{{ title }} - BestYet{% endblock %}
@@ -32,11 +34,15 @@
   </div>
   <div class="field">
     <label for="location">Location <span class="optional">(optional)</span></label>
-    <input id="location" name="location" value="{{ form.location }}" autocomplete="off" autocapitalize="words">
+    <input id="location" name="location" value="{{ form.location }}" list="locations" autocomplete="off" autocapitalize="words">
+    {# Past locations, offered as it is typed; any other can still be typed. #}
+    <datalist id="locations">
+      {% for location in locations %}<option value="{{ location }}"></option>{% endfor %}
+    </datalist>
   </div>
   <div class="actions">
     <button class="button" type="submit">{{ "Save" if editing else "Add meet" }}</button>
-    <a class="button secondary" href="{{ url_for('meet_detail', meet_id=meet_id) if editing else url_for('meet_list') }}">Cancel</a>
+    <a class="button secondary" href="{{ url_for('meet_detail', meet_id=meet_id) if editing else url_for('meet_list') }}" hx-replace-url="true" data-up>Cancel</a>
   </div>
 </form>
 {% endblock %}

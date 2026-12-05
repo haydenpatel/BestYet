@@ -559,4 +559,4 @@ def test_a_picked_document_that_fails_midway_gets_the_settings_item(monkeypatch,
     assert guided(monkeypatch, fake, "y\n2\nn\nn\nn\ny\n") == 1
     err = capsys.readouterr().err
     assert "Add this line to your settings (environment or .env): GRIST_DOC_ID=DOC1" in err
-    assert "3. Then run bestyet-init again; it only adds what is missing." in err
+    assert "3. Then run bestyet-init again; it adds what is missing." in err

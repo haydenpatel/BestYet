@@ -138,17 +138,18 @@ class Data:
                     break  # not the JSON Grist writes: no known order
         return []
 
-    def meets(self) -> list[Meet]:
+    def meets(self, *, unnamed: bool = False) -> list[Meet]:
+        """The meets with a name; with `unnamed`, also those without one (name "")."""
         return [
             Meet(
                 r["id"],
-                name,
+                name or "",
                 dates.from_grist(f.get("Date")),
                 _text(f.get("Location")),
                 _count(f.get("ResultCount")),
             )
             for r in self._client.records("Meets")
-            if (name := _text((f := r["fields"]).get("Name")))
+            if (name := _text((f := r["fields"]).get("Name"))) or unnamed
         ]
 
     def add_meet(self, name: str, day: date, location: str) -> int:
