@@ -44,7 +44,8 @@
       {% block body %}{% endblock %}
     </main>
     <nav class="tabs" aria-label="Main">
-      <a id="tab-home" href="{{ url_for('home') }}"{% if request.endpoint == 'home' %} aria-current="page"{% endif %}>Personal Bests</a>
+      <a id="tab-home" href="{{ url_for('home') }}"{% if request.endpoint == 'home' %} aria-current="page"{% endif %} aria-label="Personal Bests">PBs</a>
+      <a id="tab-meets" href="{{ url_for('meet_list') }}"{% if request.endpoint == 'meet_list' %} aria-current="page"{% endif %}>Meets</a>
     </nav>
   </div>
 </body>

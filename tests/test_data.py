@@ -43,8 +43,11 @@ def test_meets_carry_grists_result_count(fake, data):
         ("Demo Meet 1", 3),
         ("Demo Meet 2", 5),
     ]
-    fake.rows["Meets"][0]["fields"]["ResultCount"] = ["E", "ValueError"]  # an error cell
-    assert data.meets()[0].result_count == 0
+    # as Grist holds it: 41 is not how many Results rows point at the meet, 0 is a count,
+    # and an empty or error cell is no count
+    for cell, count in ((41, 41), (0, 0), (None, None), (["E", "ValueError"], None)):
+        fake.rows["Meets"][0]["fields"]["ResultCount"] = cell
+        assert data.meets()[0].result_count == count
 
 
 def test_events_have_a_category(fake, data):
