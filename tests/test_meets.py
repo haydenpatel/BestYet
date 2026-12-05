@@ -5,7 +5,7 @@ import pytest
 
 from bestyet import dates
 
-EMPTY = "No meets yet. Add them in Grist."
+EMPTY = "No meets yet. Add one with + New."
 
 
 @pytest.fixture(autouse=True)
@@ -96,12 +96,28 @@ def test_no_meets(fake, web):
     assert 'class="card"' not in html
 
 
-def test_one_flat_card_of_plain_rows_with_no_switcher(web):
+def test_one_flat_card_of_rows_that_open_the_meet_with_no_switcher(web):
     html = web.get("/meets").text
     main = html[html.index("<main>") : html.index("</main>")]
     assert main.count('class="card"') == 1
-    assert "<a " not in main
+    assert re.findall(r'<li><a class="row-link" href="([^"]*)"', main) == ["/meets/2", "/meets/1"]
     assert "data-athlete-chips" not in html
+
+
+def test_a_row_is_named_by_the_meet_and_described_by_the_rest(fake, web):
+    fake.rows["Meets"] = [
+        meet(1, "Open Day", "2026-05-02", "Field", count=3),
+        meet(2, "Bare", count=None),
+    ]
+    html = web.get("/meets").text
+    links = dict(re.findall(r'<a class="row-link" href="/meets/(\d+)"([^>]*)>', html))
+    assert links == {
+        "1": ' aria-labelledby="meet-1-name" aria-describedby="meet-1-count meet-1-detail"',
+        "2": ' aria-labelledby="meet-2-name"',
+    }
+    assert '<span id="meet-1-name" class="meet-name">Open Day</span>' in html
+    assert '<span id="meet-1-count" class="meet-count">3 results</span>' in html
+    assert '<div id="meet-1-detail" class="meet-detail">2 May · Field</div>' in html
 
 
 def test_names_and_locations_are_escaped(fake, web):
@@ -114,7 +130,10 @@ def test_names_and_locations_are_escaped(fake, web):
 def test_the_page_is_titled_and_its_tab_marked(web):
     html = web.get("/meets").text
     assert "<title>Meets - BestYet</title>" in html
-    assert "<h1>Meets</h1>" in html
+    assert (
+        '<h1>Meets</h1>\n        <a class="button small" href="/meets/new" aria-label="New meet">'
+        "+ New</a>" in html
+    )
     tabs = re.findall(r'<a id="tab-\w+" href="([^"]*)"([^>]*)>([^<]*)</a>', html)
     assert tabs == [
         ("/", ' aria-label="Personal Bests"', "PBs"),

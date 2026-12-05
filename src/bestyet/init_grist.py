@@ -1,14 +1,16 @@
 """Init script: set up a Grist document so the schema contract is satisfied.
 
 Run as ``python -m bestyet.init_grist`` (or ``bestyet-init``). It diffs ``schema.TABLES``
-against the document and applies only additions through the REST API: missing tables, columns,
-the PB summary table with its page, and ``visibleCol`` on Ref columns where it is unset. It
-never drops, renames, retypes or overwrites; the one exception is Grist's own empty default
-table in a document this run created (``remove_default_table``). The plan is printed first and
-applied after confirmation (``--yes`` skips the prompt; without a terminal ``--yes`` or
-``--dry-run`` is required). ``--check`` instead reads the document (GET only), reports every
-difference from the contract (``bestyet.check``) and exits non-zero on any; suggestions are
-printed but never fail it.
+against the document and applies the differences through the REST API: missing tables,
+columns, the PB summary table with its page, ``visibleCol`` on Ref columns, and changes to
+existing contract columns whose formula, trigger settings or shown column differ from the
+contract (except the columns in ``BESTYET_KEEP_COLUMNS``). It never drops, renames or
+retypes, and changes no rows; the one exception is Grist's own empty default table in a
+document this run created (``remove_default_table``). The plan is printed first and applied
+after confirmation (``--yes`` skips the prompt; without a terminal ``--yes`` or ``--dry-run``
+is required). ``--check`` instead reads the document (GET only), reports every difference
+from the contract (``bestyet.check``) and exits non-zero on any; the suggestions it lists
+(display only, such as the column a Ref shows) do not fail it.
 
 Seed rows are opt-in plan steps: ``--seed-events``, ``--seed-implements`` (which adds only the
 events its rows use) and ``--demo-data`` (the last step; refused unless Athletes, Meets and
@@ -32,7 +34,13 @@ from dataclasses import replace
 
 import httpx
 
-from bestyet.check import FIX_HINT, format_differences, page_names, review_document
+from bestyet.check import (
+    check_document,
+    format_differences,
+    format_suggestions,
+    keep_warnings,
+    page_names,
+)
 from bestyet.config import Config, ConfigError
 from bestyet.grist import GristClient, GristError
 from bestyet.init_errors import ErrorReport, InitError, Interrupted, _explaining, explain
@@ -77,7 +85,7 @@ def parse_args(argv: Sequence[str] | None, can_ask: bool = False) -> argparse.Na
     """`can_ask`: in a terminal a missing --workspace is asked for, not an error."""
     p = argparse.ArgumentParser(
         prog="bestyet-init",
-        description="Add the BestYet tables and columns to a Grist document. Only adds.",
+        description="Set up a Grist document for BestYet, or bring it up to date.",
     )
     p.add_argument("--create", action="store_true", help="create a new empty document first")
     p.add_argument("--workspace", help="workspace id or name (with --create)")
@@ -199,16 +207,17 @@ def run(
             config = replace(config, grist_doc_id=args.doc_id)
     args.name = args.name or "BestYet"
 
+    for warning in keep_warnings(config.keep_columns):
+        print(f"warning: {warning}", file=out)
     if args.check:
         with _explaining(config, "document"), client_for(config.grist_doc_id) as client:
-            differences, suggestions = review_document(client)
-        if differences:
+            findings = check_document(client, config.keep_columns)
+        if differences := findings.differences:
             print(format_differences(differences), file=out)
-            print(FIX_HINT, file=out)
         else:
             print("The document matches the BestYet contract: no differences.", file=out)
-        for s in suggestions:  # not differences: they never fail the check
-            print(f"Suggestion: {s}", file=out)
+        if findings.suggestions:
+            print(f"\n{format_suggestions(findings.suggestions)}", file=out)
         if differences:
             n = len(differences)
             raise InitError(
@@ -333,6 +342,7 @@ def _set_up_existing(client: GristClient, config: Config, args: argparse.Namespa
         args.seed_implements,
         args.demo_data,
         args.seed_events,
+        config.keep_columns,
     )
     if not _show_plan(plan, None, args, out) or args.dry_run or not _confirm(args, out):
         _finish(plan, warnings, args, out)
@@ -346,7 +356,7 @@ def _set_up_existing(client: GristClient, config: Config, args: argparse.Namespa
         if args.settings_id:
             steps.append(_settings_line(args.settings_id, args.old_doc_id))
         if e.rerun_safe:
-            steps.append("Then run bestyet-init again; it only adds what is missing.")
+            steps.append("Then run bestyet-init again; it adds what is missing.")
         raise ErrorReport(e.report(config, steps)) from None
     except KeyboardInterrupt:
         raise Interrupted("aborted; re-run to add what is still missing") from None

@@ -4,6 +4,8 @@ import pytest
 from init_helpers import (
     N_EVENTS,
     N_IMPLEMENTS,
+    OLD_RESULT_COUNT,
+    drifted_tables,
     full_fake,
     full_tables,
     implement_rows,
@@ -15,6 +17,7 @@ from bestyet import schema
 from bestyet.init_plan import build_plan, implement_event_names
 from bestyet.init_steps import (
     AddColumns,
+    ChangeColumns,
     CreateSummaryPage,
     CreateTable,
     LoadDemoData,
@@ -145,3 +148,124 @@ def test_no_implements_step_when_all_are_already_there():
     implements = implement_rows(fake, schema.SAMPLE_IMPLEMENTS)
     plan = existing(events=fake.rows["Events"], implements=implements, **ALL_SEEDS)
     assert [type(s) for s in seeds(plan)] == [LoadDemoData]
+
+
+# Changes to existing columns.
+
+
+def changes(plan):
+    return {
+        (s.table, c.column.id, c.kind): (c.before, c.after)
+        for s in plan.steps
+        if isinstance(s, ChangeColumns)
+        for c in s.changes
+    }
+
+
+def test_each_kind_of_difference_is_planned_with_before_and_after():
+    plan = existing(drifted_tables())
+    assert changes(plan) == {
+        ("Meets", "ResultCount", "formula"): (OLD_RESULT_COUNT, schema.RESULT_COUNT_FORMULA),
+        ("Results", "Event", "shows"): ("Events.Kind", "Events.Name"),
+        ("Results", "Implement", "recalc"): (
+            "when Event changes",
+            "when Event or Division changes",
+        ),
+    }
+    assert plan.notes == [] and plan.conflicts == []
+
+
+def test_formulas_match_ignoring_surrounding_space_and_line_ends():
+    tables = full_tables()
+    value = tables["Results"]["Value"]
+    value["formula"] = "\n" + value["formula"].replace("\n", "  \r\n") + "\n\n"
+    assert existing(tables).steps == []
+
+
+def test_a_summary_column_is_changed_too():
+    tables = full_tables()
+    best_meet = tables[schema.SUMMARY.id]["BestMeet"]
+    best_meet["visibleCol"] = tables["Meets"]["Date"]["colRef"]
+    best_meet["formula"] = "None"
+    assert changes(existing(tables)) == {
+        (schema.SUMMARY.id, "BestMeet", "formula"): ("None", schema.BEST_MEET_FORMULA),
+        (schema.SUMMARY.id, "BestMeet", "shows"): ("Meets.Date", "Meets.Name"),
+    }
+
+
+@pytest.mark.parametrize(
+    ("fields", "before"),
+    [
+        ({"recalcDeps": None}, "for new rows only"),
+        ({"recalcWhen": 1}, "never"),
+        ({"recalcWhen": 2}, "when any column changes"),
+        ({"recalcDeps": ["L", 999]}, "when column 999 changes"),
+    ],
+)
+def test_trigger_settings_are_described(fields, before):
+    tables = full_tables()
+    tables["Results"]["Grade"].update(fields)
+    assert changes(existing(tables)) == {
+        ("Results", "Grade", "recalc"): (before, "when Athlete changes")
+    }
+
+
+def test_a_column_of_another_type_gets_no_changes():
+    tables = drifted_tables()
+    tables["Results"]["Event"]["type"] = "Text"
+    tables["Meets"]["ResultCount"]["type"] = "Numeric"
+    plan = existing(tables)
+    assert changes(plan) == {
+        ("Results", "Implement", "recalc"): ("when Event changes", "when Event or Division changes")
+    }
+    assert len(plan.notes) == 2
+
+
+def test_a_wrong_kind_column_still_gets_its_shown_column_changed():
+    tables = full_tables()
+    best_meet = tables[schema.SUMMARY.id]["BestMeet"]
+    best_meet["isFormula"] = False
+    best_meet["visibleCol"] = tables["Meets"]["Date"]["colRef"]
+    plan = existing(tables)
+    assert changes(plan) == {(schema.SUMMARY.id, "BestMeet", "shows"): ("Meets.Date", "Meets.Name")}
+    assert plan.notes == [f"{schema.SUMMARY.id}.BestMeet should be a formula column"]
+
+
+def test_kept_columns_are_listed_not_changed():
+    plan = existing(drifted_tables(), keep=["Meets.ResultCount", "Results.Implement", "Meets.Name"])
+    assert changes(plan) == {("Results", "Event", "shows"): ("Events.Kind", "Events.Name")}
+    assert plan.kept == ["Meets.ResultCount", "Results.Implement"]
+
+
+def test_a_trigger_without_its_formula_gets_it_but_a_formula_kind_is_never_changed():
+    tables = full_tables()
+    del tables["Results"]["Grade"]["formula"]  # a data column: it keeps its values
+    tables["Results"]["Value"]["isFormula"] = False  # data now: changing it would lose data
+    tables["Results"]["Division"]["isFormula"] = True
+    plan = existing(tables)
+    assert changes(plan) == {("Results", "Grade", "formula"): ("", schema.GRADE_FORMULA)}
+    assert plan.notes == [
+        "Results.Division should be a trigger-formula column",
+        "Results.Value should be a formula column",
+    ]
+
+
+def test_changes_come_after_the_columns_they_use():
+    tables = drifted_tables()
+    del tables["Results"]["Division"]
+    kinds = [type(s) for s in existing(tables).steps]
+    assert kinds == [AddColumns, ChangeColumns, ChangeColumns]
+    assert existing(tables).steps[0].columns[0].id == "Division"
+
+
+def test_no_changes_in_a_document_that_needs_a_manual_fix():
+    tables = drifted_tables()
+    rename_table(tables)
+    plan = existing(tables)
+    assert plan.conflicts and changes(plan) == {}
+
+
+def test_a_ref_to_a_missing_table_is_left_to_the_table_step():
+    tables = drifted_tables()
+    del tables["Meets"]
+    assert ("Results", "Meet", "shows") not in changes(existing(tables))

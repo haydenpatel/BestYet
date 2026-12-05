@@ -1,4 +1,4 @@
-"""A small in-memory fake of the Grist REST endpoints the init script uses."""
+"""A small in-memory fake of the Grist REST endpoints the init script and the app use."""
 
 import json
 import re
@@ -37,6 +37,11 @@ class FakeGrist:
         self.views: dict[int, str] = {}  # page (view) ref -> name
         self.refs: dict[tuple[str, str], int] = {}  # (table id, column id) -> colRef
         self.next_ref = 100
+        for t, cols in self.tables.items():  # a column given with its colRef keeps it
+            for c, f in cols.items():
+                if "colRef" in f:
+                    self.refs[(t, c)] = f["colRef"]
+                    self.next_ref = max(self.next_ref, f["colRef"])
         self.display: dict[tuple[str, int], str] = {}  # (table, colRef) -> display formula
         self.orgs = orgs if orgs is not None else [{"id": 1, "name": "Org One"}]
         self.workspaces = (
@@ -116,6 +121,13 @@ class FakeGrist:
                     rows.append({"id": max((x["id"] for x in rows), default=0) + 1, **r})
                     added.append({"id": rows[-1]["id"]})
                 return httpx.Response(200, json={"records": added})
+            if method == "PATCH":
+                rows = {x["id"]: x for x in self.rows.get(m[1], [])}
+                if any(r["id"] not in rows for r in body["records"]):
+                    return httpx.Response(404, json={"error": "no such row"})
+                for r in body["records"]:
+                    rows[r["id"]]["fields"] = {**rows[r["id"]]["fields"], **r["fields"]}
+                return httpx.Response(200)
             if method != "GET":
                 return httpx.Response(404, json={"error": "not found"})
             return httpx.Response(200, json={"records": list(self.rows.get(m[1], []))})
@@ -157,6 +169,10 @@ class FakeGrist:
                 ]
                 return httpx.Response(200, json={"columns": cols})
             if method == "PATCH":
+                if len({frozenset(c["fields"]) for c in body["columns"]}) > 1:  # as Grist does
+                    return httpx.Response(
+                        400, json={"error": "PATCH requires all records to have same fields"}
+                    )
                 for c in body["columns"]:
                     table[c["id"]] = {**table[c["id"]], **c["fields"]}
                 return httpx.Response(200)

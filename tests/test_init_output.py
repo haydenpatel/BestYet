@@ -14,6 +14,8 @@ from init_helpers import (
     ENV_NO_DOC,
     N_EVENTS,
     N_IMPLEMENTS,
+    OLD_RESULT_COUNT,
+    drifted_tables,
     full_fake,
     implement_rows,
     incomplete_fake,
@@ -287,7 +289,7 @@ def test_failure_in_an_existing_document_lists_what_was_done_and_what_was_not(ca
     assert "--- What was done ---\n  Tables\n    - Created Meets" in err
     failed = "Add missing columns to Results: Mark (failed; may be partly applied)"
     assert f"--- What did not complete ---\n  Tables\n    - {failed}" in err
-    assert err.rstrip().endswith("it only adds what is missing.")
+    assert err.rstrip().endswith("it adds what is missing.")
     assert "Summary" not in captured.out and KEY not in err + captured.out
 
 
@@ -316,9 +318,7 @@ def test_failure_after_create_names_the_document_and_gives_one_action_per_next_s
     steps = err.split("--- Next steps ---")[1]
     assert "1. Fix the cause shown under Error, if you can." in steps
     assert "2. Add this line to your settings (environment or .env): GRIST_DOC_ID=NEWDOC" in steps
-    assert (
-        "3. Then run bestyet-init again (without --create); it only adds what is missing." in steps
-    )
+    assert "3. Then run bestyet-init again (without --create); it adds what is missing." in steps
     assert "Table1" not in steps  # it was removed: nothing to say about it
 
 
@@ -346,10 +346,6 @@ def _fail_page_rename(fake):
     server_error(fake, lambda r: b"_grist_Views" in r.content)  # the rename after the page
 
 
-def _fail_trigger_update(fake):
-    server_error(fake, lambda r: r.method == "PATCH" and b"recalcDeps" in r.content)
-
-
 @pytest.mark.parametrize(
     ("break_it", "problems", "failed"),
     [
@@ -357,15 +353,6 @@ def _fail_trigger_update(fake):
             _fail_page_rename,
             ["was created but not named 'Personal Bests'", "view 1"],
             "Create a 'Personal Bests' page",
-        ),
-        (
-            _fail_trigger_update,
-            [
-                "Created without its trigger dependency",
-                "A re-run leaves existing columns alone",
-                "Results.Grade, Results.Division, Results.Implement",
-            ],
-            "Calculated columns",
         ),
     ],
 )
@@ -380,7 +367,7 @@ def test_a_failure_a_rerun_cannot_fix_keeps_the_id_and_does_not_say_rerun(
     assert "(failed; may be partly applied)" in err
     assert "id NEWDOC" in err and "GRIST_DOC_ID=NEWDOC" in err
     assert "Fix the problem described under Error in Grist" in err
-    assert "To continue, re-run" not in err and "it only adds what is missing" not in err
+    assert "To continue, re-run" not in err and "it adds what is missing" not in err
     assert "Do not run --create again" in err and KEY not in err
 
 
@@ -409,3 +396,65 @@ def test_missing_summary_columns_are_named_in_the_plan(capsys):
     assert run(fake, "--dry-run") == 0
     out = capsys.readouterr().out
     assert "Add the missing columns to the summary table: BestMeet, BestDate" in out
+
+
+def test_the_plan_shows_each_change_with_before_and_after(capsys):
+    assert run(full_fake(drifted_tables()), "--dry-run", yes=False) == 0
+    out = capsys.readouterr().out
+    assert (
+        "  Changes to existing columns\n"
+        "    - Meets.ResultCount: change the formula\n"
+        f"        now: {OLD_RESULT_COUNT}\n"
+        f"        new: {schema.RESULT_COUNT_FORMULA}\n"
+        "    - Results.Event: show Events.Name (now Events.Kind)\n"
+        "    - Results.Implement: recalculate when Event or Division changes "
+        "(now when Event changes)\n"
+    ) in out
+
+
+def test_a_multi_line_formula_is_indented_under_its_label(capsys):
+    tables = drifted_tables()
+    tables["Results"]["IsPB"]["formula"] = "if True:\n  return False"
+    assert run(full_fake(tables), "--dry-run", yes=False) == 0
+    out = capsys.readouterr().out
+    assert "        now: if True:\n               return False\n        new: if $Value" in out
+
+
+def test_done_counts_the_changes(capsys):
+    tables = drifted_tables()
+    del tables["Results"]["Mark"]
+    assert run(full_fake(tables)) == 0
+    out = capsys.readouterr().out
+    assert "Done. Added missing columns in the table Results and made 3 changes to existing" in out
+    assert run(full_fake(drifted_tables())) == 0
+    assert "Done. Made 3 changes to existing columns." in capsys.readouterr().out
+
+
+def test_a_failed_change_is_reported_without_before_and_after(capsys):
+    fake = full_fake(drifted_tables())
+    fake.fail_on = "PATCH"
+    assert run(fake) == 1
+    err = capsys.readouterr().err
+    assert (
+        "  Changes to existing columns\n    - Change the formula of Meets.ResultCount (failed"
+        in err
+    )
+    assert "    - Change Results.Event to show Events.Name\n" in err
+    assert "now:" not in err
+
+
+def test_a_blank_formula_shows_as_none(capsys):
+    tables = drifted_tables()
+    tables["Meets"]["ResultCount"]["formula"] = "  \n "
+    assert run(full_fake(tables), "--dry-run", yes=False) == 0
+    assert "        now: (none)\n        new: len(" in capsys.readouterr().out
+
+
+def test_behind_the_scenes_additions_are_not_hidden_by_changes(capsys):
+    tables = drifted_tables()
+    del tables["Results"]["IsNewPB"]
+    del tables["Results"]["Athlete"]["visibleCol"]
+    assert run(full_fake(tables)) == 0
+    out = capsys.readouterr().out
+    assert "  Other\n    - Update the existing tables (calculated columns, names in Ref" in out
+    assert "Done. Added the missing behind-the-scenes parts and made 3 changes" in out

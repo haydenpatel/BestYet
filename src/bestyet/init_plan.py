@@ -7,9 +7,11 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from bestyet import schema
-from bestyet.check import find_suggestions, has_page
+from bestyet.check import drifts, has_page
 from bestyet.init_steps import (
     AddColumns,
+    ChangeColumns,
+    ColumnChange,
     CreateSummaryPage,
     CreateTable,
     LoadDemoData,
@@ -28,7 +30,7 @@ class Plan:
     steps: list[Step] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)  # reported, never acted on
     conflicts: list[str] = field(default_factory=list)  # case-only id clashes: the run fails
-    suggestions: list[str] = field(default_factory=list)  # an earlier contract's setting: kept
+    kept: list[str] = field(default_factory=list)  # differ, but listed in the keep setting
 
 
 def _is_plain(column: schema.Column) -> bool:
@@ -40,13 +42,19 @@ def _unset(fields: Mapping) -> bool:
 
 
 def _visible_items(
-    table: schema.Table, have: Mapping[str, Mapping] | None
+    table_id: str,
+    columns: Sequence[schema.Column],
+    have: Mapping[str, Mapping] | None,
+    keep: Collection[str],
 ) -> tuple[tuple[str, str, str], ...]:
-    """Ref columns of `table` that should show names (those with `visibleCol` unset)."""
+    """Ref columns that should show names (those with `visibleCol` unset and not kept)."""
     return tuple(
         (c.id, c.ref_table, c.visible_col)
-        for c in table.columns
-        if c.visible_col and c.ref_table and (have is None or _unset(have.get(c.id, {})))
+        for c in columns
+        if c.visible_col
+        and c.ref_table
+        and (have is None or _unset(have.get(c.id, {})))
+        and f"{table_id}.{c.id}" not in keep
     )
 
 
@@ -70,6 +78,37 @@ def _diff_columns(
     return missing
 
 
+def _column_changes(
+    plan: Plan,
+    table_id: str,
+    columns: Sequence[schema.Column],
+    have: Mapping[str, Mapping],
+    actual: Mapping[str, Mapping[str, Mapping]],
+    keep: Collection[str],
+) -> ChangeColumns | None:
+    """A ChangeColumns step for the existing `columns` whose formula, trigger settings or shown
+    column differ from the contract, or None. Left alone: a column of another type (noted
+    already), a formula of the wrong kind (formula or not: changing that would change the data
+    in it; noted here) and the columns in `keep` (listed in `plan.kept`)."""
+    changes = []
+    for c in columns:
+        f = have.get(c.id)
+        if f is None or f.get("type") != c.type:
+            continue
+        name = f"{table_id}.{c.id}"
+        if c.formula is not None and bool(f.get("isFormula")) != c.is_formula:
+            kind = "a formula column" if c.is_formula else "a trigger-formula column"
+            plan.notes.append(f"{name} should be {kind}")
+        found = drifts(c, f, have, actual.get(c.ref_table) if c.ref_table else None)
+        # An unset shown column is an addition (SetVisibleCols), not a change.
+        found = [d for d in found if d.kind != "shows" or d.before]
+        if found and name in keep:
+            plan.kept.append(name)
+            continue
+        changes.extend(ColumnChange(c, d.kind, d.before, d.after) for d in found)
+    return ChangeColumns(table_id, tuple(changes)) if changes else None
+
+
 def build_plan(
     actual: Mapping[str, Mapping[str, Mapping]],
     pages: Collection[str] = (),
@@ -79,8 +118,12 @@ def build_plan(
     seed_implements: bool = False,
     demo_data: bool = False,
     seed_events: bool = False,
+    keep: Collection[str] = (),
 ) -> Plan:
-    """Diff the contract against `actual` (table id -> {column id: fields}); additions only.
+    """Diff the contract against `actual` (table id -> {column id: fields}): what to add, and
+    what to change in existing contract columns (formulas, trigger settings, the column a Ref
+    shows), except for the "Table.Column" names in `keep`. Types, rows and other tables are
+    never changed.
 
     `pages` and `summary_tables` are the page names and real summary table ids; `events` and
     `implements` the existing rows (None: no such table yet). Each seed adds only what it
@@ -91,6 +134,7 @@ def build_plan(
     tables = {t.lower(): t for t in actual}
     formula_steps: list[Step] = []
     visible_steps: list[Step] = []
+    change_steps: list[Step] = []
     for table in schema.TABLES:
         actual_id = tables.get(table.id.lower())
         if actual_id is None:
@@ -108,15 +152,16 @@ def build_plan(
             plan.steps.append(AddColumns(table.id, plain))
         if formulas := tuple(c for c in missing if not _is_plain(c)):
             formula_steps.append(AddColumns(table.id, formulas))
-        if items := _visible_items(table, have):
+        if items := _visible_items(table.id, table.columns, have, keep):
             visible_steps.append(SetVisibleCols(table.id, items))
+        if have and (change := _column_changes(plan, table.id, table.columns, have, actual, keep)):
+            change_steps.append(change)
     plan.steps.extend(formula_steps)
     plan.steps.extend(visible_steps)
-    adding = {(s.table, c.id) for s in plan.steps if isinstance(s, AddColumns) for c in s.columns}
-    plan.suggestions = find_suggestions(actual, adding)
     if not plan.conflicts:
-        _plan_summary(plan, actual, pages, summary_tables)
-    if not plan.conflicts:  # nothing is seeded into a document that needs a manual fix
+        _plan_summary(plan, actual, pages, summary_tables, change_steps, keep)
+    if not plan.conflicts:  # nothing is changed or seeded in a document that needs a manual fix
+        plan.steps.extend(change_steps)  # after the additions: a change can use an added column
         _plan_seeds(
             plan,
             events or [],
@@ -178,6 +223,8 @@ def _plan_summary(
     actual: Mapping[str, Mapping[str, Mapping]],
     pages: Collection[str],
     summary_tables: Collection[str],
+    change_steps: list[Step],
+    keep: Collection[str],
 ) -> None:
     s = schema.SUMMARY
     exists = {t.lower(): t for t in actual}.get(s.id.lower())
@@ -197,13 +244,8 @@ def _plan_summary(
     missing = tuple(c for c in s.columns if have is None or c.id not in have)
     if missing:
         plan.steps.append(AddColumns(s.id, missing))
-    source = schema.table(s.source_table)
-    refs = {c.id: c for c in source.columns}
-    shown = [*(refs[g] for g in s.group_by), *s.columns]
-    items = tuple(
-        (c.id, c.ref_table, c.visible_col)
-        for c in shown
-        if c.visible_col and c.ref_table and (have is None or _unset(have.get(c.id, {})))
-    )
-    if items:
+    shown = [*schema.SUMMARY_GROUP_COLUMNS, *s.columns]
+    if items := _visible_items(s.id, shown, have, keep):
         plan.steps.append(SetVisibleCols(s.id, items))
+    if have and (change := _column_changes(plan, s.id, shown, have, actual, keep)):
+        change_steps.append(change)

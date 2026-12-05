@@ -36,9 +36,11 @@ class Column:
     recalc_when: int | None = None
     recalc_deps: tuple[str, ...] | None = None
     visible_col: str | None = None  # Ref columns: id of the target column shown
-    # An earlier contract's `visible_col`: still accepted, with a suggestion to switch in Grist.
-    old_visible_col: str | None = None
     label: str | None = None  # column label the init script sets; None: Grist uses the id
+    # True: a formula column for Grist's own display that feeds nothing BestYet reads, so a
+    # differing formula or a missing column is a suggestion, not a difference. False: BestYet
+    # relies on what it computes.
+    display_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -81,11 +83,23 @@ DATE_FORMULA = "$Meet.Date"
 
 RESULT_COUNT_FORMULA = "len(Results.lookupRecords(Meet=$id))"
 
-# What Grist's meet picker shows: the name and date, so meets with the same name differ.
+# What Grist's meet picker shows: a sort key, the name and the date. The key is the number of
+# days back from the newest dated meet, in base 36 (the newest is "000"), so the picker's A to Z
+# order lists the newest first; an undated meet gets "ZZZ" and goes last. The year shows when it
+# is not the newest meet's year.
 LABEL_FORMULA = """\
 if not $Date:
-  return $Name
-return "%s · %d %s" % ($Name, $Date.day, $Date.strftime("%b %Y"))"""
+  return "[ZZZ] %s" % $Name
+newest = max(m.Date for m in Meets.all if m.Date)
+n = min((newest - $Date).days, 36 ** 3 - 2)
+key = ""
+for _ in range(3):
+  n, d = divmod(n, 36)
+  key = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"[d] + key
+day = "%d %s" % ($Date.day, $Date.strftime("%b"))
+if $Date.year != newest.year:
+  day += " %d" % $Date.year
+return "[%s] %s · %s" % (key, $Name, day)"""
 
 IS_NEW_PB_FORMULA = """\
 latest = max((r.Date for r in Results.all if r.Date), default=None)
@@ -157,7 +171,7 @@ TABLES = (
             Column("Date", "Date"),
             Column("Location", "Text"),
             Column("ResultCount", "Int", formula=RESULT_COUNT_FORMULA, is_formula=True),
-            Column("Label", "Text", formula=LABEL_FORMULA, is_formula=True),
+            Column("Label", "Text", formula=LABEL_FORMULA, is_formula=True, display_only=True),
         ),
     ),
     Table(
@@ -174,9 +188,7 @@ TABLES = (
         (
             Column("Athlete", "Ref:Athletes", ref_table="Athletes", visible_col="Name"),
             Column("Event", "Ref:Events", ref_table="Events", visible_col="Name"),
-            Column(
-                "Meet", "Ref:Meets", ref_table="Meets", visible_col="Label", old_visible_col="Name"
-            ),
+            Column("Meet", "Ref:Meets", ref_table="Meets", visible_col="Label"),
             Column("Mark", "Text"),
             Column("Place", "Int"),
             Column(
@@ -228,6 +240,17 @@ SUMMARY = Summary(
 )
 # Grist adds ``count`` (Int) to every summary table; the contract requires it.
 SUMMARY_REQUIRED_COLUMNS = ("count", *(c.id for c in SUMMARY.columns))
+
+
+def _group_column(column_id: str) -> Column:
+    """A summary group-by column: a plain copy of its source column (type and names shown)."""
+    c = next(
+        c for t in TABLES if t.id == SUMMARY.source_table for c in t.columns if c.id == column_id
+    )
+    return Column(c.id, c.type, ref_table=c.ref_table, visible_col=c.visible_col)
+
+
+SUMMARY_GROUP_COLUMNS = tuple(_group_column(g) for g in SUMMARY.group_by)
 
 # Results columns the app may write. Grade and Implement are normally left out of the payload
 # so their trigger formulas fill them in. Division is not listed: a create call that sets

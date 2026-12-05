@@ -23,7 +23,7 @@ The goals for version 1 (see [Status and Limitations](#status-and-limitations) f
 ## Getting started
 
 1. **Settings.** Set `GRIST_URL` and `GRIST_API_KEY` (see [Configuration](#configuration)).
-2. **Run `bestyet-init`** to set up the Grist document. It only adds what is missing, so running it again is safe.
+2. **Run `bestyet-init`** to set up the Grist document. It adds what is missing and, when BestYet's own columns have changed (a formula, say), lists the changes in its plan first, so running it again is safe. It never changes your rows.
    - **Guided:** run it with no options in a terminal. If `GRIST_DOC_ID` is set it first offers to set up that document; otherwise (or if you decline) it asks for the workspace, then which document or a new one. It shows the plan and asks before changing anything. After creating a document it prints the `GRIST_DOC_ID=...` line to add to your settings.
    - **With flags:** for scripts, containers and repeat runs. Without a terminal it never asks, so give every value as a flag. To set up an existing document this way, set `GRIST_DOC_ID` too.
 
@@ -39,7 +39,7 @@ The goals for version 1 (see [Status and Limitations](#status-and-limitations) f
 | `--allow-existing-tables` | Add to a document that has tables of its own (a blank one made in Grist has an empty `Table1`; `--create` avoids this) | No | off: refused |
 | `-y`, `--yes` | Apply without asking | Without a terminal, unless `--dry-run` | off: asks |
 | `--dry-run` | Show the plan and change nothing | No | off |
-| `--check` | Read-only (uses `GRIST_DOC_ID`): list every difference from the schema contract, or say it matches; exits non-zero on any difference. The app runs the same check at startup | No | off |
+| `--check` | Read-only (uses `GRIST_DOC_ID`): list every difference from the schema contract, or say it matches; exits non-zero on any difference. A change that only affects display (the column a Ref shows, or the `Meets.Label` column Grist's meet picker shows) is listed as a suggestion and does not fail. The app runs the same check at startup | No | off |
 
 A result's implement weight is looked up by event, grade and division, with an exact match; no match leaves it blank. A division is a label you set (the script creates `Girls`, `Boys` and `Open`): each athlete has a default division, and a result can override it. The sample implements are Discus and Shot Put weights for Grades 7-15, Girls and Boys. Adjust them to your own rules in Grist, and add any others by hand in the Implements table.
 
@@ -64,6 +64,7 @@ The settings the init script and the app read, as environment variables:
 | `GRIST_DOC_ID` | Id of the Grist document | The app: yes. The init script: only for an existing document (optional in guided mode, not used with `--create`) | |
 | `PORT` | Port the container will listen on (not yet used by `flask run`; see [Development](#development)) | No | `8585` |
 | `TZ` | Time zone, used for "today" | No | `UTC` |
+| `BESTYET_KEEP_COLUMNS` | Columns you changed on purpose, as `Table.Column` separated by commas (for example `Meets.ResultCount`): `bestyet-init` keeps their formula, trigger settings and shown column, and the check stops reporting them. Keeping a column means you accept its values as they are | No | none |
 
 A `.env` file is not required (real environment variables work and take precedence), but it is strongly recommended for local use: copy [`.env.example`](.env.example) to `.env` and fill it in.
 
@@ -109,7 +110,7 @@ Enable the git hooks once per clone with `git config core.hooksPath .githooks`. 
 
 BestYet 0.0.2 was a foundations release (the init script and the startup contract check); the app screens are being built. It works with Grist's REST API, so it is tied to the document layout described in [SPEC.md](SPEC.md).
 
-- Personal bests and the list of meets are the screens so far: after the startup contract check passes, `flask --app bestyet run` serves them, and `/health`. A meet cannot be opened yet, and meets and results are entered in Grist.
+- Personal bests, the list of meets and each meet's results are the screens so far: after the startup contract check passes, `flask --app bestyet run` serves them, and `/health`. Meets can be added and edited; results are entered in Grist, where the meet picker lists the newest meet first and shows each meet's date (for example "[000] Club night · 19 Nov"). On a document set up before that, the app and `--check` suggest running `bestyet-init`.
 - No container image or compose file yet.
 - No login: never expose it to the internet (see [Privacy](#privacy)).
 - Grist's hosted service should work but is untested.
