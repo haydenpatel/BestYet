@@ -1,0 +1,93 @@
+"""The Add result form on a meet: the event picker, and checking what was sent.
+
+The meet comes from the page and the athlete from the chips, so the form asks for the event, the
+mark and an optional place. A mark is checked as `marks.parse_mark` says; one with more than two
+decimals is only saved once it is sent again unchanged after the warning.
+
+The picker groups events by category, in the Personal Bests order, after a "Recent" group: the
+athlete's last few events, most recently entered first.
+"""
+
+import re
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field
+
+from bestyet import marks
+from bestyet.data import Event, Result
+from bestyet.pbs import OTHER, category_order, event_order
+
+RECENT = "Recent"
+RECENT_COUNT = 5
+NO_ATHLETE = "Choose an athlete."
+NO_EVENT = "Choose an event."
+BAD_PLACE = "Enter a place as a whole number, like 3."
+_PLACE = re.compile(r"[0-9]{1,4}")
+_ID = re.compile(r"[0-9]{1,9}")
+
+
+@dataclass(frozen=True)
+class Entry:
+    """What to store: raw inputs only, for Grist to read."""
+
+    event_id: int
+    mark: str
+    place: int | None
+
+
+@dataclass
+class ResultForm:
+    event: str = ""  # the event's row id as sent
+    mark: str = ""
+    place: str = ""
+    confirmed: str = ""  # a mark already warned about, sent back with the form
+    errors: dict[str, str] = field(default_factory=dict)  # field -> message
+    warning: str | None = None  # about the mark: send again to save it
+
+    @classmethod
+    def sent(cls, form) -> "ResultForm":
+        keys = ("event", "mark", "place", "confirmed")
+        return cls(*(str(form.get(key, "")).strip() for key in keys))
+
+    def check(self, events: Iterable[Event]) -> Entry | None:
+        """What to store, or None with `errors` (or `warning`) set."""
+        event_id = int(self.event) if _ID.fullmatch(self.event) else None
+        if event_id is None or all(e.id != event_id for e in events):
+            self.errors["event"] = NO_EVENT
+        mark = marks.parse_mark(self.mark)
+        if not mark.ok:
+            self.errors["mark"] = mark.error
+        place = None
+        if self.place:
+            place = int(self.place) if _PLACE.fullmatch(self.place) else 0
+            if not place:
+                self.errors["place"] = BAD_PLACE
+        if self.errors:
+            return None
+        if mark.warning and mark.normalised != self.confirmed:
+            self.warning = mark.warning
+            self.confirmed = mark.normalised
+            return None
+        return Entry(event_id, mark.normalised, place)
+
+
+def event_groups(
+    events: Iterable[Event],
+    choices: Sequence[str],
+    results: Iterable[Result],
+    athlete_id: int,
+) -> list[tuple[str, list[Event]]]:
+    """(group label, events) for the picker: Recent, then each category, in display order."""
+    events = list(events)
+    by_id = {e.id: e for e in events}
+    recent: list[Event] = []
+    for r in sorted(results, key=lambda r: r.id, reverse=True):
+        event = r.athlete_id == athlete_id and by_id.get(r.event_id)
+        if event and event not in recent:
+            recent.append(event)
+            if len(recent) == RECENT_COUNT:
+                break
+    groups: dict[str, list[Event]] = {}
+    for e in sorted(events, key=lambda e: event_order(e.name, e.id)):
+        groups.setdefault(e.category or OTHER, []).append(e)
+    ordered = [(name, groups[name]) for name in sorted(groups, key=category_order(choices))]
+    return [(RECENT, recent)] + ordered if recent else ordered

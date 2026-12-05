@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_chips.html" import athlete_chips %}
 {% block title %}{{ meet.name }} - BestYet{% endblock %}
 {% block back %}
 <div class="header-bar">
@@ -12,6 +13,7 @@
 {% if detail %}<p class="meet-detail">{{ detail }}</p>{% endif %}
 {% endblock %}
 {% block body %}
+{% include "_add_result.html" %}
 {% for athlete, rows in athletes %}
 <h2 class="category">{{ athlete }}</h2>
 <ul class="card">

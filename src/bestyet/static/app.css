@@ -171,7 +171,7 @@ header .meet-detail { margin: -8px 0 12px; }
 .field label { font-weight: 600; }
 .optional { color: var(--muted); font-weight: 400; }
 
-.field input {
+.field input, .field select {
   width: 100%;
   min-height: var(--tap);
   padding: 8px 12px;
@@ -184,7 +184,9 @@ header .meet-detail { margin: -8px 0 12px; }
 
 /* An empty date input on iOS has no height of its own. */
 .field input[type="date"] { display: block; -webkit-appearance: none; appearance: none; }
-.field input[aria-invalid="true"] { border-color: var(--accent); }
+.field input[aria-invalid="true"], .field select[aria-invalid="true"] {
+  border-color: var(--accent);
+}
 .field-error, .problem { margin: 0; color: var(--error); font-weight: 600; }
 .problem {
   margin: 0 0 16px;
@@ -193,6 +195,17 @@ header .meet-detail { margin: -8px 0 12px; }
   border-radius: 12px;
 }
 .problem a { color: inherit; }
+
+/* Add result, at the top of a meet: the chips, then the form. Mark and place share a row while
+   both fit; with large text the place goes under the mark. */
+.add-result { margin-bottom: 24px; }
+.add-result .category { margin-top: 0; }
+.add-result .switcher { margin-bottom: 16px; }
+.field-row { display: flex; flex-wrap: wrap; gap: 16px; }
+.field-row .mark { flex: 2 1 10rem; }
+.field-row .place { flex: 1 1 7rem; }
+.hint { margin: 0; color: var(--muted); font-size: 0.9375rem; }
+.added { margin: 0 0 16px; font-weight: 600; }
 
 .actions { display: flex; flex-wrap: wrap; gap: 12px; }
 .actions .button { flex: 1 1 8rem; font: inherit; font-weight: 600; cursor: pointer; }

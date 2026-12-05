@@ -55,10 +55,12 @@
 
   function failed(event) {
     resetDropdown();
-    // _switcher.js hides it on the way to the remembered athlete
-    document.querySelector("main").style.visibility = "";
+    // _switcher.js hides what holds the chips on the way to the remembered athlete
+    document.querySelectorAll(".switcher").forEach(function (switcher) {
+      switcher.parentElement.style.visibility = "";
+    });
     // A form keeps what was typed: sending it again is the retry. If it did reach Grist, a new
-    // meet sent again is refused as a duplicate.
+    // meet sent again is refused as a duplicate; a result sent again is added twice.
     if (sending(event.detail)) {
       warn("Could not save. Check the connection and try again.");
       return;

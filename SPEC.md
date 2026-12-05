@@ -197,6 +197,7 @@ return min(dated, key=lambda r: r.Date).Meet if dated else tied[0].Meet
    - One badge: "New PB" when `IsNewPB` is true, otherwise an outlined "PB" when `IsPB` is true.
    - Order within an athlete: events as on Personal Bests, then by implement. A result with no athlete, event or `Value` is hidden. With nothing to show: "No results yet."
    - A persistent "Add result" bar. Flow: athlete chip (remember the last athlete), event picker (grouped by `Events.Category`, recent events first), mark field with `inputmode="decimal"` (with an "m:ss.ss" helper for times), optional place. Save returns to the same screen with athlete and meet kept, ready for the next result. The meet is never asked for.
+   - "Add result" sits above the results: the athlete chips (as on Personal Bests, the same remembered athlete, in the address as `?athlete=`), then event, mark (hint "Like 13.45, or m:ss.ss") and place, and "Add result". The picker's first group, "Recent", is the athlete's last five events, most recently entered first; then the categories as on Personal Bests. With no athlete chosen: "Choose an athlete." After saving, the meet opens again for the same athlete with "Added 100m: 13.20 s, 1st." The form is sent as the meet form is.
    - Tap a result to edit or delete (confirm delete).
 4. **Edit result:** Athlete, Event, Mark, Place. Meet shown but changeable.
 
@@ -205,7 +206,8 @@ Out of scope for v1: charts, offline queue, multi-user accounts, editing Athlete
 ## Validation and errors
 
 - Validate `Mark` before sending. Accept a number such as `2.98` or `13.45`, or `m:ss.ss` such as `2:15.30`. Strip a trailing `m` or `s`. Reject anything else with a clear inline message, because the Grist `Value` formula throws on junk.
-- A mark with more than two decimals should warn but is allowed.
+- A mark with more than two decimals should warn but is allowed. The form comes back with the warning, and sending the same mark again saves it.
+- Add result: an event is needed ("Choose an event."); a place, if given, is a whole number from 1 ("Enter a place as a whole number, like 3."). Athlete, Event, Meet, Mark and Place (when given) go in one create call.
 - Show Grist API errors as readable messages, never as raw tracebacks, and never include headers or keys. A form that Grist could not save is shown again as sent, with the message above it.
 - Meet form: a name and a date are needed ("Enter a name.", "Enter a date."); text is trimmed. A meet with the same name (ignoring case) and date as another is refused: "There is already a meet called “Name” on 18 Apr." with a link to it. The same name on another date is allowed.
 - Forms are only taken from the app's own pages: a request whose `Sec-Fetch-Site` is not `same-origin` or `none` (or, without it, whose `Origin` names another host) is refused (403), as there is no login.
