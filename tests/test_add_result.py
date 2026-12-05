@@ -103,6 +103,19 @@ def test_adding_sends_raw_inputs_with_athlete_event_and_meet_together(fake, web)
     assert added(fake) == {"Athlete": 1, "Event": 4, "Meet": 2, "Mark": "27.9", "Place": 2}
 
 
+def test_only_what_the_check_needs_is_read_before_saving(fake, web):
+    calls = []
+    handle = fake.transport.handler
+
+    def logged(request):
+        calls.append(f"{request.method} {request.url.path.rsplit('/', 2)[-2]}")
+        return handle(request)
+
+    fake.transport.handler = logged
+    web.post("/meets/2?athlete=1", data={"event": "4", "mark": "27.9"})
+    assert calls == ["GET Meets", "GET Athletes", "GET Events", "POST Results"]
+
+
 def test_a_place_is_optional(fake, web):
     response = web.post("/meets/2?athlete=1", data={"event": "4", "mark": "2:15.3", "place": ""})
     assert response.status_code == 303
@@ -203,6 +216,7 @@ def test_without_an_athlete_nothing_is_sent(fake, web, query):
     response = web.post(f"/meets/2{query}", data={"event": "3", "mark": "13.1"})
     assert response.status_code == 422
     assert '<p class="problem" role="alert">Choose an athlete.</p>' in response.text
+    assert response.text.count("Choose an athlete.") == 1
     assert fake.writes == []
 
 
@@ -225,7 +239,7 @@ def test_a_failed_save_keeps_the_form_and_says_so_readably(fake, web):
 
 
 def test_a_failed_read_shows_the_error_page(fake, web):
-    fake.fail_on = "GET " + RESULTS
+    fake.fail_on = "GET " + RESULTS.replace("Results", "Events")
     response = web.post("/meets/2?athlete=1", data={"event": "3", "mark": "13.10"})
     assert response.status_code == 502
     assert "Grist reported a server error (HTTP 500)." in response.text

@@ -178,7 +178,6 @@ def create_app(
             "selected": selected,
             "event_groups": selected
             and result_form.event_groups(events, data.categories(), results, selected.id),
-            "events": events,
             "kinds": {e.id: e.kind for e in events},
             "added": added,
         }
@@ -200,24 +199,25 @@ def create_app(
     @app.post("/meets/<int:meet_id>")
     def add_result(meet_id: int):
         """Check and save a sent result, then show the meet again for the same athlete; or show
-        it with the form as sent. A failed read shows the error page, as loading the meet would.
+        it with the form as sent. Before saving, only what the check needs is read, so the save
+        is not kept waiting; the whole page is read only to show it again. A failed read shows
+        the error page, as loading the meet would.
         """
+        data = current_data()
         form = result_form.ResultForm.sent(request.form)
-        view = meet_view(meet_id)
-        athlete = view["selected"]
-        if athlete is None:
-            return meet_page(view, form, 422, result_form.NO_ATHLETE)
-        entry = form.check(view["events"])
+        find_meet(meet_id, data.meets())
+        wanted = request.args.get("athlete", type=int)
+        if all(a.id != wanted for a in data.athletes()):
+            return meet_page(meet_view(meet_id), form, 422, result_form.NO_ATHLETE)
+        entry = form.check(data.events())
         if entry is None:
-            return meet_page(view, form, 422)
+            return meet_page(meet_view(meet_id), form, 422)
         try:
-            added = current_data().add_result(
-                meet_id, athlete.id, entry.event_id, entry.mark, entry.place
-            )
+            added = data.add_result(meet_id, wanted, entry.event_id, entry.mark, entry.place)
         except GristError as e:
             app.logger.warning("Grist request failed (status %s, %s)", e.status, e.cause or "http")
-            return meet_page(view, form, 502, errors.grist_message(e, config))
-        target = url_for("meet_detail", meet_id=meet_id, athlete=athlete.id, added=added)
+            return meet_page(meet_view(meet_id), form, 502, errors.grist_message(e, config))
+        target = url_for("meet_detail", meet_id=meet_id, athlete=wanted, added=added)
         return redirect(target, 303)
 
     @app.get("/health")
