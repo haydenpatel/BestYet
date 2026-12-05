@@ -1,8 +1,10 @@
 {% extends "base.html" %}
 {% block title %}{{ meet.name }} - BestYet{% endblock %}
+{# Up to Meets: app.js goes back when Meets is the page behind, else it replaces this one. The
+   space stays inside the span: the link is a flex box, which drops spaces between its items. #}
 {% block back %}
 <div class="header-bar">
-  <a class="back" href="{{ url_for('meet_list') }}">‹ Meets</a>
+  <a class="back" href="{{ url_for('meet_list') }}" hx-replace-url="true" data-up><span aria-hidden="true">‹&nbsp;</span>Meets</a>
   <a class="edit" href="{{ url_for('edit_meet', meet_id=meet.id) }}" aria-label="Edit meet">Edit</a>
 </div>
 {% endblock %}
@@ -26,7 +28,7 @@
         <span class="pb-mark">{{ r.value|mark(row.kind) }}</span>
       </span>
     </div>
-    {% if r.place %}<div class="pb-when">{{ r.place|place }}</div>{% endif %}
+    {% if r.place and r.place > 0 %}<div class="pb-when">{{ r.place|place }}</div>{% endif %}
   </li>
   {% endfor %}
 </ul>

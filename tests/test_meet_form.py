@@ -35,7 +35,7 @@ def test_a_new_meet_is_for_today_at_the_last_location(fake, web):
     assert "<h1>New meet</h1>" in html
     assert values(html) == {"name": "", "date": "2026-12-01", "location": "Demo Stadium"}
     assert '<form class="form" method="post"\n      action="/meets/new"' in html
-    assert 'href="/meets" aria-current="page">Meets</a>' in html
+    assert 'href="/meets" class="current" hx-replace-url="true" data-up>Meets</a>' in html
     assert 'class="button secondary" href="/meets">Cancel</a>' in html
     assert ">Add meet</button>" in html
     assert fake.writes == []

@@ -91,7 +91,10 @@ def test_the_screen_shows_header_cards_badges_and_places(fake, web):
     assert "<title>Demo Meet 2 - BestYet</title>" in html
     assert "<h1>Demo Meet 2</h1>" in html
     assert '<p class="meet-detail">18 Apr · Demo Stadium</p>' in html
-    assert '<a class="back" href="/meets">‹ Meets</a>' in html
+    assert (
+        '<a class="back" href="/meets" hx-replace-url="true" data-up>'
+        '<span aria-hidden="true">‹&nbsp;</span>Meets</a>'
+    ) in html
     assert rows(html) == [
         ("Athlete A", "100m", "New PB", "13.20 s", "1st"),
         ("Athlete A", "800m", "New PB", "2:15.30", "3rd"),
@@ -100,8 +103,30 @@ def test_the_screen_shows_header_cards_badges_and_places(fake, web):
         ("Athlete C", "Long Jump", "PB", "4.52 m", ""),
     ]
     assert 'class="badge pb">PB' in html
-    assert 'href="/meets" aria-current="page">Meets</a>' in html
     assert fake.writes == []
+
+
+def test_the_meets_tab_is_marked_but_not_current_and_leads_up(web):
+    html = web.get("/meets/2").text
+    assert (
+        '<a id="tab-meets" href="/meets" class="current" hx-replace-url="true" data-up>Meets</a>'
+        in html
+    )
+    assert 'aria-current="page"' not in html
+
+
+def test_without_scripting_up_is_a_plain_link_to_meets(web):
+    """No inline handler: without app.js and htmx, the hx- and data- attributes do nothing."""
+    html = web.get("/meets/2").text
+    for link in re.findall(r"<a [^>]*data-up[^>]*>", html):
+        assert 'href="/meets"' in link
+        assert "onclick" not in link
+
+
+@pytest.mark.parametrize("cell", [0, -1, None, ["E", "ValueError"]])
+def test_a_place_below_1_is_left_out(fake, web, cell):
+    fake.rows["Results"][0]["fields"]["Place"] = cell
+    assert rows(web.get("/meets/1").text)[0] == ("Athlete A", "100m", "", "13.45 s", "")
 
 
 def test_no_badge_without_grists_flags(web):

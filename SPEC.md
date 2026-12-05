@@ -186,14 +186,17 @@ return min(dated, key=lambda r: r.Date).Meet if dated else tied[0].Meet
    - Order: by date, future meets included as they are, so at the top. Meets with no date go last. Same date (or none): most recently added first.
    - Count: "5 results", "1 result" or "No results"; left out when the cell is empty or an error.
    - A missing date or location is left out. A meet with a blank name is hidden. With nothing to show: "No meets yet." A row opens the meet.
+   - A row is read out as the meet's name, with the count, date and location as its description.
+   - Back to Meets shows fresh data at the scroll position it was left at.
    - "New meet" button above the list, at `/meets/new`: name, date (native date input, today in `TZ`), location (optional, prefilled with that of the most recently added meet that has one). "Add meet" and "Cancel" (back to Meets). After saving, the new meet opens.
 3. **Meet detail**
    - Header with name, date and location, plus edit.
    - Results grouped by athlete, with PB badges and place.
-   - At `/meets/<id>`, with the Meets tab current, a "‹ Meets" link above the name and "Edit" on its right. The name is the heading; date and location go under it as on Meets, and a missing one is left out. An unknown meet, or one with a blank name, is "That page does not exist." (404).
+   - At `/meets/<id>`, with the Meets tab marked (read out only as "Meets"), a "‹ Meets" link above the name and "Edit" on its right. The name is the heading; date and location go under it as on Meets, and a missing one is left out. An unknown meet, or one with a blank name, is "That page does not exist." (404).
+   - "‹ Meets", and the Meets tab here, go up as Back does: back in history when Meets is the page behind (opened from it in this tab, and that entry is still there), else Meets replaces the meet in history. So Back from Meets never lands on a meet. Without scripting it is a plain link to Meets. The "‹" is not read out.
    - Edit meet at `/meets/<id>/edit`: the same form, filled in, with "Save" and "Cancel" (back to the meet). After saving, the meet opens.
    - The forms are plain forms, so they work without scripting. With scripting, the button is off while a form is sent, the form's page is replaced in the history by the meet it opens, and a form waits 20 s (longer than Grist's 15 s) before "Could not save. Check the connection and try again." with what was typed kept.
-   - A card per athlete (heading in capitals), athletes by name. Rows as on Personal Bests: event (and implement) with the mark on the right, then the place ("1st", "2nd"), left out when empty.
+   - A card per athlete (heading in capitals), athletes by name. Rows as on Personal Bests: event (and implement) with the mark on the right, then the place ("1st", "2nd"), left out when empty or below 1.
    - One badge: "New PB" when `IsNewPB` is true, otherwise an outlined "PB" when `IsPB` is true.
    - Order within an athlete: events as on Personal Bests, then by implement. A result with no athlete, event or `Value` is hidden. With nothing to show: "No results yet."
    - A persistent "Add result" bar. Flow: athlete chip (remember the last athlete), event picker (grouped by `Events.Category`, recent events first), mark field with `inputmode="decimal"` (with an "m:ss.ss" helper for times), optional place. Save returns to the same screen with athlete and meet kept, ready for the next result. The meet is never asked for.
