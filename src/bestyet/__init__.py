@@ -2,7 +2,7 @@
 
 import click
 import httpx
-from flask import Flask, render_template, request
+from flask import Flask, abort, render_template, request
 
 from bestyet import dates, errors, marks, meets, pbs
 from bestyet.check import FIX_HINT, ContractError, require_contract
@@ -52,6 +52,7 @@ def create_app(
     errors.register(app, config)
     app.add_template_filter(marks.format_value, "mark")
     app.add_template_filter(dates.display, "day")
+    app.add_template_filter(meets.ordinal, "place")
 
     @app.get("/")
     def home():
@@ -79,6 +80,19 @@ def create_app(
         return render_template(
             "meets.html",
             meets=meets.newest_first(current_data().meets()),
+            today=dates.today(config.tz),
+        )
+
+    @app.get("/meets/<int:meet_id>")
+    def meet_detail(meet_id: int):
+        data = current_data()
+        meet = next((m for m in data.meets() if m.id == meet_id), None)
+        if meet is None:
+            abort(404)
+        return render_template(
+            "meet.html",
+            meet=meet,
+            athletes=meets.by_athlete(meet.id, data.results(), data.events()),
             today=dates.today(config.tz),
         )
 

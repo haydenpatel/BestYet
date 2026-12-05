@@ -8,6 +8,59 @@
   var chosen, timer;
   var leaving; // set while a tapped Reload waits to be painted
 
+  // Each history entry htmx makes notes the page behind it (`back`) and how far it is scrolled
+  // (`scroll`). The notes live in the entry's state, which outlasts the reload on Back and Forward
+  // (below). htmx overwrites an entry's state when it leaves or replaces it, so a copy is kept here
+  // to write back.
+  var notes = Object.assign({}, history.state);
+  var pending; // the notes for the entry htmx is about to make
+  function note(values) {
+    notes = values;
+    history.replaceState(Object.assign({ htmx: true }, values), "");
+  }
+
+  // Back or Forward to a page loaded by htmx puts it where it was scrolled (the reload below hands
+  // the entry over with the browser's own scrolling turned off). Anything else keeps the browser's.
+  if (history.scrollRestoration === "manual") {
+    if (typeof notes.scroll === "number") window.scrollTo(0, notes.scroll);
+    // Not before the page has loaded: the browser scrolls it then, if it is left on.
+    window.addEventListener("load", function () {
+      setTimeout(function () {
+        history.scrollRestoration = "auto";
+      }, 0);
+    });
+  }
+  // Kept up to date while the page is shown: once Back or Forward fires, the entry is gone from.
+  var scrolled;
+  window.addEventListener("scroll", function () {
+    clearTimeout(scrolled);
+    scrolled = setTimeout(function () {
+      note({ back: notes.back, scroll: window.scrollY });
+    }, 200);
+  });
+
+  // Set while going up to the page behind by Back (a [data-up] link, below), until a page is
+  // shown or left.
+  var goingUp = false;
+  function stopGoingUp() {
+    goingUp = false;
+  }
+  window.addEventListener("pagehide", stopGoingUp);
+  document.addEventListener("htmx:afterSettle", stopGoingUp);
+
+  // Back and Forward between the app's pages load the page again, as htmx would here, but without
+  // htmx first overwriting the state of the entry gone to. Its handler is set up when the page has
+  // loaded, so after this one.
+  window.addEventListener("popstate", function (event) {
+    clearTimeout(scrolled); // its scroll belongs to the page left
+    stopGoingUp();
+    notes = Object.assign({}, event.state); // the entry gone to: a tap before the reload goes by it
+    if (!event.state || !event.state.htmx) return;
+    event.stopImmediatePropagation();
+    history.scrollRestoration = "manual"; // for the entry gone to, until the reload restores it
+    location.reload();
+  });
+
   function announce(text) {
     document.querySelector("[data-loading-status]").textContent = text;
   }
@@ -75,6 +128,19 @@
       } else if (root.classList.contains("loading") && controlFor(control) !== chosen) {
         event.preventDefault(); // dimmed: also for the keyboard
         event.stopImmediatePropagation();
+      } else if (control.matches("[data-up]") && !event.metaKey && !event.ctrlKey) {
+        // Up to the page behind: the same as Back, when the notes say it is Meets and there is an
+        // entry to go back to (not after a relaunch, say). Otherwise htmx loads it in place of
+        // this one (hx-replace-url), so Back from there never returns here.
+        if (goingUp) {
+          event.preventDefault(); // a second tap would go on past it
+          event.stopImmediatePropagation();
+        } else if (notes.back === control.getAttribute("href") && history.length > 1) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          goingUp = true;
+          history.back();
+        }
       }
     },
     true
@@ -156,7 +222,20 @@
     if (first || path === location.pathname + location.search) {
       event.detail.history.type = "replace";
     }
+    // A replaced entry keeps the page behind it. One left behind keeps how far it was scrolled.
+    if (event.detail.history.type === "replace") {
+      pending = { back: notes.back };
+    } else {
+      note({ back: notes.back, scroll: window.scrollY });
+      pending = { back: location.pathname + location.search };
+    }
   });
+
+  function notePending() {
+    note(pending);
+  }
+  document.addEventListener("htmx:pushedIntoHistory", notePending);
+  document.addEventListener("htmx:replacedInHistory", notePending);
 
   // Back from another site can restore the page as it was left.
   window.addEventListener("pageshow", function (event) {

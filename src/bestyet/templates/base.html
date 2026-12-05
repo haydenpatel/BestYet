@@ -38,14 +38,18 @@
   </div>
   <div id="page">
     <header>
+      {% block back %}{% endblock %}
       <h1>{% block heading %}BestYet{% endblock %}</h1>
+      {% block subheading %}{% endblock %}
     </header>
     <main>
       {% block body %}{% endblock %}
     </main>
     <nav class="tabs" aria-label="Main">
       <a id="tab-home" href="{{ url_for('home') }}"{% if request.endpoint == 'home' %} aria-current="page"{% endif %} aria-label="Personal Bests">PBs</a>
-      <a id="tab-meets" href="{{ url_for('meet_list') }}"{% if request.endpoint == 'meet_list' %} aria-current="page"{% endif %}>Meets</a>
+      {# On a meet's page the Meets tab looks current but is not read out as such, and it leads up
+         as "‹ Meets" does. #}
+      <a id="tab-meets" href="{{ url_for('meet_list') }}"{% if request.endpoint == 'meet_list' %} aria-current="page"{% elif request.endpoint == 'meet_detail' %} class="current" hx-replace-url="true" data-up{% endif %}>Meets</a>
     </nav>
   </div>
 </body>

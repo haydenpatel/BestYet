@@ -27,17 +27,16 @@ class PbRow:
     is_new: bool
 
 
-def _row_order(row: PbRow):
-    name = row.pb.event.casefold()
+def event_order(name: str, event_id: int | None):
+    """Events with a number in their name first, by that number (80m, 100m), then by name."""
+    name = name.casefold()
     number = _NUMBER.search(name)
+    return (0, int(number[0])) if number else (1, 0), name, event_id or 0
+
+
+def _row_order(row: PbRow):
     newest = -(row.pb.best_date or date.min).toordinal()  # an undated best goes last
-    return (
-        (0, int(number[0])) if number else (1, 0),
-        name,
-        row.pb.event_id,
-        newest,
-        row.pb.implement or "",
-    )
+    return event_order(row.pb.event, row.pb.event_id), newest, row.pb.implement or ""
 
 
 def by_category(
