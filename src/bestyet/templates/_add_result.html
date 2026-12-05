@@ -43,10 +43,8 @@
           {%- else %} aria-describedby="mark-hint"{% endif %}>
         <p class="hint" id="mark-hint">Like 13.45, or m:ss.ss</p>
         {% if errors.mark %}<p class="field-error" id="mark-error">{{ errors.mark }}</p>{% endif %}
-        {% if form.warning %}
-        <p class="field-error" id="mark-warning">{{ form.warning }} Add it again to keep it.</p>
-        <input type="hidden" name="confirmed" value="{{ form.confirmed }}">
-        {% endif %}
+        {% if form.warning %}<p class="field-error" id="mark-warning">{{ form.warning }} Add it again to keep it.</p>{% endif %}
+        {% if form.confirmed %}<input type="hidden" name="confirmed" value="{{ form.confirmed }}">{% endif %}
       </div>
       <div class="field place">
         <label for="place">Place <span class="optional">(optional)</span></label>

@@ -190,6 +190,9 @@ def test_more_than_two_decimals_warns_then_saves_when_sent_again(fake, web):
     )
     assert response.status_code == 422
     assert fake.writes == []
+    # a warned mark stays confirmed while another field is put right
+    response = web.post("/meets/2?athlete=1", data={**sent, "place": "x", "confirmed": "13.456"})
+    assert '<input type="hidden" name="confirmed" value="13.456">' in response.text
     response = web.post("/meets/2?athlete=1", data={**sent, "confirmed": "13.456"})
     assert response.status_code == 303
     assert added(fake)["Mark"] == "13.456"
