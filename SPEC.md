@@ -191,7 +191,7 @@ return min(dated, key=lambda r: r.Date).Meet if dated else tied[0].Meet
    - Header with name, date and location, plus edit.
    - Results grouped by athlete, with PB badges and place.
    - At `/meets/<id>`, with the Meets tab current and a "‹ Meets" link above the name. The name is the heading; date and location go under it as on Meets, and a missing one is left out. An unknown meet, or one with a blank name, is "That page does not exist." (404).
-   - A card per athlete (heading in capitals), athletes by name. Rows as on Personal Bests: event (and implement) with the mark on the right, then the place ("1st", "2nd"), left out when empty.
+   - A card per athlete (heading in capitals), athletes by name. Rows as on Personal Bests: event (and implement) with the mark on the right, then the place ("1st", "2nd"), left out when empty or below 1.
    - One badge: "New PB" when `IsNewPB` is true, otherwise an outlined "PB" when `IsPB` is true.
    - Order within an athlete: events as on Personal Bests, then by implement. A result with no athlete, event or `Value` is hidden. With nothing to show: "No results yet."
    - A persistent "Add result" bar. Flow: athlete chip (remember the last athlete), event picker (grouped by `Events.Category`, recent events first), mark field with `inputmode="decimal"` (with an "m:ss.ss" helper for times), optional place. Save returns to the same screen with athlete and meet kept, ready for the next result. The meet is never asked for.

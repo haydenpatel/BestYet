@@ -104,6 +104,12 @@ def test_the_screen_shows_header_cards_badges_and_places(fake, web):
     assert fake.writes == []
 
 
+@pytest.mark.parametrize("cell", [0, -1, None, ["E", "ValueError"]])
+def test_a_place_below_1_is_left_out(fake, web, cell):
+    fake.rows["Results"][0]["fields"]["Place"] = cell
+    assert rows(web.get("/meets/1").text)[0] == ("Athlete A", "100m", "", "13.45 s", "")
+
+
 def test_no_badge_without_grists_flags(web):
     assert [r[2] for r in rows(web.get("/meets/1").text)] == ["", "", "PB"]
 

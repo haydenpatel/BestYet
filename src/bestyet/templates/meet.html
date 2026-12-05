@@ -21,7 +21,7 @@
         <span class="pb-mark">{{ r.value|mark(row.kind) }}</span>
       </span>
     </div>
-    {% if r.place %}<div class="pb-when">{{ r.place|place }}</div>{% endif %}
+    {% if r.place and r.place > 0 %}<div class="pb-when">{{ r.place|place }}</div>{% endif %}
   </li>
   {% endfor %}
 </ul>
