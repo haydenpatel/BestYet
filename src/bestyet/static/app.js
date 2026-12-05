@@ -8,6 +8,33 @@
   var chosen, timer;
   var leaving; // set while a tapped Reload waits to be painted
 
+  // Each history entry htmx makes notes the page behind it (`back`) and, once left, how far it was
+  // scrolled (`scroll`). The notes live in the entry's state, which outlasts the reload on Back and
+  // Forward (below). htmx overwrites an entry's state when it leaves or replaces it, so a copy is
+  // kept here to write back.
+  var notes = Object.assign({}, history.state);
+  var pending; // the notes for the entry htmx is about to make
+  function note(values) {
+    notes = values;
+    history.replaceState(Object.assign({ htmx: true }, values), "");
+  }
+
+  // Back to a page puts it where it was scrolled; a page is otherwise opened at the top.
+  history.scrollRestoration = "manual";
+  if (typeof notes.scroll === "number") {
+    window.scrollTo(0, notes.scroll);
+    note({ back: notes.back }); // a later reload starts at the top
+  }
+
+  // Back and Forward between the app's pages load the page again, as htmx would here, but without
+  // htmx first overwriting the state of the entry gone to. Its handler is set up when the page has
+  // loaded, so after this one.
+  window.addEventListener("popstate", function (event) {
+    if (!event.state || !event.state.htmx) return;
+    event.stopImmediatePropagation();
+    location.reload();
+  });
+
   function announce(text) {
     document.querySelector("[data-loading-status]").textContent = text;
   }
@@ -75,6 +102,17 @@
       } else if (root.classList.contains("loading") && controlFor(control) !== chosen) {
         event.preventDefault(); // dimmed: also for the keyboard
         event.stopImmediatePropagation();
+      } else if (
+        control.matches("[data-up]") &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        notes.back === control.getAttribute("href")
+      ) {
+        // Up to the page behind: the same as Back. Otherwise htmx loads it in place of this one
+        // (hx-replace-url), so Back from there never returns here.
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        history.back();
       }
     },
     true
@@ -156,7 +194,20 @@
     if (first || path === location.pathname + location.search) {
       event.detail.history.type = "replace";
     }
+    // A replaced entry keeps the page behind it. One left behind keeps how far it was scrolled.
+    if (event.detail.history.type === "replace") {
+      pending = { back: notes.back };
+    } else {
+      note({ back: notes.back, scroll: window.scrollY });
+      pending = { back: location.pathname + location.search };
+    }
   });
+
+  function notePending() {
+    note(pending);
+  }
+  document.addEventListener("htmx:pushedIntoHistory", notePending);
+  document.addEventListener("htmx:replacedInHistory", notePending);
 
   // Back from another site can restore the page as it was left.
   window.addEventListener("pageshow", function (event) {

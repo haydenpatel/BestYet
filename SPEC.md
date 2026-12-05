@@ -186,11 +186,14 @@ return min(dated, key=lambda r: r.Date).Meet if dated else tied[0].Meet
    - Order: by date, future meets included as they are, so at the top. Meets with no date go last. Same date (or none): most recently added first.
    - Count: "5 results", "1 result" or "No results"; left out when the cell is empty or an error.
    - A missing date or location is left out. A meet with a blank name is hidden. With nothing to show: "No meets yet. Add them in Grist." A row opens the meet.
+   - A row is read out as the meet's name, with the count, date and location as its description.
+   - Back to Meets shows fresh data at the scroll position it was left at.
    - "New meet": name, date (native date input), location. Prefill location with the last one used.
 3. **Meet detail**
    - Header with name, date and location, plus edit.
    - Results grouped by athlete, with PB badges and place.
-   - At `/meets/<id>`, with the Meets tab current and a "‹ Meets" link above the name. The name is the heading; date and location go under it as on Meets, and a missing one is left out. An unknown meet, or one with a blank name, is "That page does not exist." (404).
+   - At `/meets/<id>`, with the Meets tab marked (read out only as "Meets") and a "‹ Meets" link above the name. The name is the heading; date and location go under it as on Meets, and a missing one is left out. An unknown meet, or one with a blank name, is "That page does not exist." (404).
+   - "‹ Meets", and the Meets tab here, go up as Back does: back in history when Meets is the page behind (opened from it in this tab), else Meets replaces the meet in history. So Back from Meets never lands on a meet. Without scripting it is a plain link to Meets.
    - A card per athlete (heading in capitals), athletes by name. Rows as on Personal Bests: event (and implement) with the mark on the right, then the place ("1st", "2nd"), left out when empty or below 1.
    - One badge: "New PB" when `IsNewPB` is true, otherwise an outlined "PB" when `IsPB` is true.
    - Order within an athlete: events as on Personal Bests, then by implement. A result with no athlete, event or `Value` is hidden. With nothing to show: "No results yet."

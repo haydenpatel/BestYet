@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ meet.name }} - BestYet{% endblock %}
-{% block back %}<a class="back" href="{{ url_for('meet_list') }}">‹ Meets</a>{% endblock %}
+{# Up to Meets: app.js goes back when Meets is the page behind, else it replaces this one. #}
+{% block back %}<a class="back" href="{{ url_for('meet_list') }}" hx-replace-url="true" data-up>‹ Meets</a>{% endblock %}
 {% block heading %}{{ meet.name }}{% endblock %}
 {% block subheading %}
 {% set detail = [meet.date and meet.date|day(today), meet.location]|select|join(" · ") %}
