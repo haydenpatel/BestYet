@@ -4,7 +4,7 @@ The meet comes from the page and the athlete from the chips, so the form asks fo
 mark and an optional place. A mark is checked as `marks.parse_mark` says; one with more than two
 decimals is only saved once it is sent again unchanged after the warning.
 
-The picker groups events by category, in the Personal Bests order, after a "Recent" group: the
+The mark's hint follows the chosen event (`hint`). The picker groups events by category, in the Personal Bests order, after a "Recent" group: the
 athlete's last few events, most recently entered first.
 """
 
@@ -21,6 +21,11 @@ RECENT_COUNT = 5
 NO_ATHLETE = "Choose an athlete."
 NO_EVENT = "Choose an event."
 BAD_PLACE = "Enter a place as a whole number, like 3."
+HINT = "Like 13.45, or m:ss.ss"  # no event chosen, or one of no known kind
+HINT_SECONDS = "Seconds, like 13.45"
+HINT_TIME = "Seconds, or 2.15.30 for 2:15.30"
+HINT_METRES = "Metres, like 4.52"
+SPRINTS = "sprints"  # the category whose times are only seconds
 _PLACE = re.compile(r"[0-9]{1,4}")
 _ID = re.compile(r"[0-9]{1,9}")
 
@@ -68,6 +73,17 @@ class ResultForm:
             self.confirmed = mark.normalised
             return None
         return Entry(event_id, mark.normalised, place)
+
+
+def hint(event: Event | None) -> str:
+    """The mark's hint for an event: by its Kind, and for a time, whether it is a sprint."""
+    if event is None:
+        return HINT
+    if event.kind == "Distance":
+        return HINT_METRES
+    if event.kind == "Time":
+        return HINT_SECONDS if (event.category or "").casefold() == SPRINTS else HINT_TIME
+    return HINT
 
 
 def event_groups(

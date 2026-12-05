@@ -170,34 +170,44 @@ def create_app(
     def update_meet(meet_id: int):
         return save_meet(meet_id)
 
-    def meet_view(meet_id: int) -> dict:
-        """What the meet screen shows, read from Grist: the meet, its results by athlete and,
-        for the athlete in `?athlete=`, the Add result form's choices. `?added=` names a result
-        just added, to confirm it."""
+    def meet_view(meet_id: int, adding: bool = False) -> dict:
+        """What the meet screen shows, read from Grist: the meet and its results by athlete.
+        `adding` opens the Add result panel, with the form's choices for the athlete in
+        `?athlete=`; `?added=` there names a result just added, to confirm it."""
         data = current_data()
         meet = find_meet(meet_id, data.meets())
-        athletes, events, results = data.athletes(), data.events(), data.results()
+        events, results = data.events(), data.results()
         wanted = request.args.get("athlete", type=int)
-        selected = next((a for a in athletes if a.id == wanted), None)
-        added = request.args.get("added", type=int)
-        added = selected and next(
-            (
-                r
-                for r in meets.results_of(meet.id, results)
-                if r.id == added and r.athlete_id == selected.id
-            ),
-            None,
-        )
-        return {
+        view = {
             "meet": meet,
             "athletes": meets.by_athlete(meet.id, results, events),
-            "everyone": athletes,
-            "selected": selected,
-            "event_groups": selected
-            and result_form.event_groups(events, data.categories(), results, selected.id),
-            "kinds": {e.id: e.kind for e in events},
-            "added": added,
+            "adding": adding,
+            "wanted": wanted,
+            "added": None,
         }
+        if not adding:
+            return view
+        athletes = data.athletes()
+        selected = next((a for a in athletes if a.id == wanted), None)
+        added = request.args.get("added", type=int)
+        view.update(
+            everyone=athletes,
+            selected=selected,
+            event_groups=selected
+            and result_form.event_groups(events, data.categories(), results, selected.id),
+            hints={e.id: result_form.hint(e) for e in events},
+            kinds={e.id: e.kind for e in events},
+            added=selected
+            and next(
+                (
+                    r
+                    for r in meets.results_of(meet.id, results)
+                    if r.id == added and r.athlete_id == selected.id
+                ),
+                None,
+            ),
+        )
+        return view
 
     def meet_page(view: dict, form=None, status=200, problem=None):
         page = render_template(
@@ -205,6 +215,8 @@ def create_app(
             **view,
             form=form or result_form.ResultForm(),
             problem=problem,
+            hint=result_form.HINT,
+            not_saved=errors.NOT_SAVED,
             today=dates.today(config.tz),
         )
         return page, status
@@ -213,29 +225,40 @@ def create_app(
     def meet_detail(meet_id: int):
         return meet_page(meet_view(meet_id))
 
-    @app.post("/meets/<int:meet_id>")
+    @app.get("/meets/<int:meet_id>/add")
+    def meet_add(meet_id: int):
+        """The meet with the Add result panel open: its own page without scripting."""
+        return meet_page(meet_view(meet_id, adding=True))
+
+    @app.post("/meets/<int:meet_id>/add")
     def add_result(meet_id: int):
-        """Check and save a sent result, then show the meet again for the same athlete; or show
+        """Check and save a sent result, then open the panel again for the same athlete; or show
         it with the form as sent. Before saving, only what the check needs is read, so the save
-        is not kept waiting; the whole page is read only to show it again. A failed read shows
-        the error page, as loading the meet would.
+        is not kept waiting; the whole page is read only to show it again. Any failed Grist call
+        keeps the form with the same message; if the page cannot be read to show it, the
+        message is shown alone (with scripting, app.js keeps the page as it was).
         """
         data = current_data()
         form = result_form.ResultForm.sent(request.form)
-        find_meet(meet_id, data.meets())
         wanted = request.args.get("athlete", type=int)
-        if all(a.id != wanted for a in data.athletes()):
-            return meet_page(meet_view(meet_id), form, 422, result_form.NO_ATHLETE)
-        entry = form.check(data.events())
-        if entry is None:
-            return meet_page(meet_view(meet_id), form, 422)
+        status, problem = 422, None
         try:
-            added = data.add_result(meet_id, wanted, entry.event_id, entry.mark, entry.place)
+            find_meet(meet_id, data.meets())
+            if all(a.id != wanted for a in data.athletes()):
+                problem = result_form.NO_ATHLETE
+            elif entry := form.check(data.events()):
+                added = data.add_result(meet_id, wanted, entry.event_id, entry.mark, entry.place)
+                target = url_for("meet_add", meet_id=meet_id, athlete=wanted, added=added)
+                return redirect(target, 303)
         except GristError as e:
             app.logger.warning("Grist request failed (status %s, %s)", e.status, e.cause or "http")
-            return meet_page(meet_view(meet_id), form, 502, errors.grist_message(e, config))
-        target = url_for("meet_detail", meet_id=meet_id, athlete=wanted, added=added)
-        return redirect(target, 303)
+            status, problem = 502, errors.NOT_SAVED
+        try:
+            view = meet_view(meet_id, adding=True)
+        except GristError as e:
+            app.logger.warning("Grist request failed (status %s, %s)", e.status, e.cause or "http")
+            abort(502, errors.NOT_SAVED)
+        return meet_page(view, form, status, problem)
 
     @app.get("/health")
     def health():
