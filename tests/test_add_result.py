@@ -432,6 +432,8 @@ def test_focus_and_old_messages_are_handled_with_scripting(web):
     assert 'toggling = first.id !== "event";' in script
     # the last result is not said again, nor kept beside a failure
     assert 'querySelectorAll("[data-announce]")' in script
+    # a failed save is brought into view in the scrolling panel
+    assert 'slot.scrollIntoView({ block: "nearest" });' in script
     # what is typed goes across a chosen athlete
     assert 'var TYPED = ["event", "mark", "place"];' in script
     # Escape in a dropdown leaves the panel open

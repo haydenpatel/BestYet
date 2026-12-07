@@ -139,6 +139,7 @@
       if (slot) {
         slot.textContent = slot.dataset.saveFailed; // the server's own wording
         slot.hidden = false;
+        slot.scrollIntoView({ block: "nearest" }); // the panel scrolls: Save may have hidden it
         return;
       }
       warn("Could not save. Check the connection and try again.");
