@@ -119,7 +119,9 @@
 
   // A form with a place of its own for a failed save (Add result) shows it there, above the form.
   function saveFailedSlot(detail) {
-    var form = detail.elt.closest && detail.elt.closest("form");
+    // The form that was sent: in a response's event, `elt` is the page's target, not the form.
+    var sender = (detail.requestConfig && detail.requestConfig.elt) || detail.elt;
+    var form = sender.closest && sender.closest("form");
     var panel = form && form.closest("[data-add-panel]");
     return panel && panel.querySelector("[data-save-failed]");
   }
