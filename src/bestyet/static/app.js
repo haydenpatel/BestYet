@@ -424,18 +424,23 @@
     if (hint && option) hint.textContent = option.dataset.hint;
   });
 
-  // Delete asks with a second tap (Edit result). The first turns the button into a red "Delete this
-  // result?"; the second sends the form. A tap elsewhere, or about 5 s, turns it back. Without
-  // this script the form's fold-out asks instead, so the page only switches to the button once it
-  // is here.
+  // Delete (Edit result) asks with a second tap: "Delete" gives its place to a red "Delete this
+  // result?", a plain submit button, which this script leaves alone. A tap elsewhere, or about
+  // 5 s, swaps them back. Without this script the form's fold-out asks instead, so the page only
+  // switches to the buttons once it is here.
   var ASK_FOR = 5000;
-  var asked, askTimer;
+  var asked, askTimer; // the delete form that is asking
   function unask() {
     clearTimeout(askTimer);
-    if (asked && asked.isConnected) {
-      asked.classList.remove("armed");
-      asked.textContent = asked.dataset.label;
+    if (!asked) return;
+    var confirm = asked.querySelector(".delete-confirm");
+    if (confirm.disabled) {
+      askTimer = setTimeout(unask, ASK_FOR); // being sent: it stays for now
+      return;
     }
+    var held = document.activeElement === confirm;
+    asked.classList.remove("armed");
+    if (held) asked.querySelector(".delete-tap").focus();
     asked = null;
   }
   function ready() {
@@ -445,24 +450,17 @@
   }
   ready();
   document.addEventListener("htmx:afterSettle", ready);
-  document.addEventListener(
-    "click",
-    function (event) {
-      var button = event.target.closest && event.target.closest("[data-delete-tap]");
-      if (button && button !== asked) {
-        event.preventDefault(); // the first tap only asks
-        unask();
-        asked = button;
-        button.classList.add("armed");
-        button.textContent = "Delete this result?";
-        announce("Tap again to delete.");
-        askTimer = setTimeout(unask, ASK_FOR);
-      } else if (!button) {
-        unask();
-      }
-    },
-    true
-  );
+  document.addEventListener("click", function (event) {
+    if (event.target.closest(".delete-confirm")) return;
+    var button = event.target.closest("[data-delete-ask]");
+    unask();
+    if (!button) return;
+    asked = button.form;
+    asked.classList.add("armed");
+    asked.querySelector(".delete-confirm").focus(); // "Delete" is gone from under the keyboard
+    announce("Tap again to delete.");
+    askTimer = setTimeout(unask, ASK_FOR);
+  });
 
   // Back from another site can restore the page as it was left.
   window.addEventListener("pageshow", function (event) {
