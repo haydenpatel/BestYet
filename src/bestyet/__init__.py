@@ -256,8 +256,7 @@ def create_app(
         view.update(
             everyone=athletes,
             selected=selected,
-            event_groups=(editing is not None or picker)
-            and result_form.event_groups(events, data.categories(), results, picker),
+            event_groups=result_form.event_groups(events, data.categories(), results, picker),
             hints={e.id: result_form.hint(e) for e in events},
             kinds=kinds,
         )

@@ -34,7 +34,7 @@
       {% if errors.athlete %}<p class="field-error" id="athlete-error">{{ errors.athlete }}</p>{% endif %}
     </div>
     {{ event_field(form, event_groups, hints, hint, focus) }}
-    {{ mark_and_place(form, hints, hint, focus, "Save it again to keep it.", false) }}
+    {{ mark_and_place(form, hints, hint, focus, "Save again to keep it.", false) }}
     <div class="field">
       <label for="meet">Meet</label>
       {% set known = meets|map(attribute="id")|map("string")|select("equalto", form.meet)|list %}

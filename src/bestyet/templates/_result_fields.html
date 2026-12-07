@@ -2,8 +2,7 @@
    with an error, the mark after a warning, or the event after a result was added. The mark's
    hint follows the event: app.js changes it when another is chosen. #}
 
-{# The event picker: groups from result_form.event_groups. An event in Recent and in its category
-   is selected once. Each event carries its mark hint. #}
+{# The event picker: groups from result_form.event_groups. Each event carries its mark hint. #}
 {% macro event_field(form, event_groups, hints, hint, focus) %}
 <div class="field">
   <label for="event">Event</label>
@@ -11,13 +10,10 @@
     {%- if form.errors.event %} aria-invalid="true" aria-describedby="event-error"{% endif %}
     {%- if focus == "event" %} autofocus{% endif %}>
     <option value=""{% if not form.event %} selected{% endif %} disabled data-hint="{{ hint }}">Choose an event</option>
-    {% set chosen = namespace(done=false) %}
     {% for label, group in event_groups %}
     <optgroup label="{{ label }}">
       {% for event in group %}
-      {% set here = not chosen.done and form.event == event.id|string %}
-      {% if here %}{% set chosen.done = true %}{% endif %}
-      <option value="{{ event.id }}" data-hint="{{ hints[event.id] }}"{% if here %} selected{% endif %}>{{ event.name }}</option>
+      <option value="{{ event.id }}" data-hint="{{ hints[event.id] }}"{% if form.event == event.id|string %} selected{% endif %}>{{ event.name }}</option>
       {% endfor %}
     </optgroup>
     {% endfor %}

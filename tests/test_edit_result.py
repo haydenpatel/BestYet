@@ -88,7 +88,7 @@ def test_the_panel_holds_the_result_as_grist_has_it(fake, web):
         '<a class="close" href="/meets/2" hx-replace-url="true" data-add-toggle '
         'data-return="result-2" aria-label="Close Edit result">×</a>' in html
     )
-    assert bar(html).groups() == ("/meets/2/add", "false")
+    assert bar(html) is None  # no "Add result" while a result is being edited
     assert re.findall(r'<li class="editing">\s*<a class="row-link" id="result-(\d+)"', html) == [
         "2"
     ]
@@ -172,7 +172,7 @@ def test_after_saving_the_panel_is_closed_and_the_save_said_and_lit(fake, web):
     html = web.get("/meets/2?athlete=1&saved=2").text
     assert notice(html) == "Saved 100m: 13.10 s, 2nd."
     assert lit(html) == ["2"]
-    assert "data-add-panel" not in html and bar(html)[2] == "false"
+    assert "data-add-panel" not in html and bar(html) == "/meets/2/add?athlete=1"
 
 
 def test_a_result_moved_to_another_meet_says_where_it_went(fake, web):
@@ -225,7 +225,7 @@ def test_more_than_two_decimals_warns_then_saves_when_sent_again(fake, web):
     assert field_errors(response.text) == [
         (
             "mark-warning",
-            "More than two decimals; check the mark is correct. Save it again to keep it.",
+            "More than two decimals; check the mark is correct. Save again to keep it.",
         )
     ]
     assert re.search(r'id="mark"[^>]*autofocus', response.text)
