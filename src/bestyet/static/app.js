@@ -222,8 +222,11 @@
   });
 
   // Set while the Add result bar or its × is being followed: once the page is in, the panel slides
-  // up and its event picker has the focus, or, closed, the bar has it.
+  // up and its event picker has the focus, or, closed, the bar has it. With nobody chosen yet the
+  // switcher then chooses the remembered athlete, which is part of the same opening: it stays set
+  // until the picker is there.
   var toggling = false;
+  var sliding = false; // the panel has yet to slide up
 
   document.addEventListener("htmx:beforeRequest", function (event) {
     done();
@@ -231,7 +234,18 @@
     document.querySelectorAll("[data-save-failed]").forEach(function (slot) {
       slot.hidden = true;
     });
-    toggling = !!(event.detail.elt.matches && event.detail.elt.matches("[data-add-toggle]"));
+    var elt = event.detail.elt;
+    if (elt.matches && elt.matches("[data-add-toggle]")) {
+      toggling = sliding = true;
+    } else if (!(toggling && elt.matches && elt.matches(".chip, .pick"))) {
+      toggling = sliding = false;
+    }
+    // What was said about the last result is not said again, nor left beside a failure.
+    if (sending(event.detail)) {
+      document.querySelectorAll("[data-announce]").forEach(function (note) {
+        note.remove();
+      });
+    }
     request = event.detail.xhr;
     var saving = sending(event.detail);
     // Loading the page already shown only refreshes it.
@@ -322,9 +336,9 @@
   document.addEventListener("htmx:afterSettle", function () {
     var panel = document.querySelector("[data-add-panel]");
     if (toggling) {
-      toggling = false;
       if (panel) {
-        panel.classList.add("opening");
+        if (sliding) panel.classList.add("opening");
+        sliding = false;
         // The event picker, else (nobody chosen) the athletes, else the ×.
         var first = ["#event", ".switcher.collapsed select", ".chips a", ".close"]
           .map(function (selector) {
@@ -332,7 +346,9 @@
           })
           .filter(Boolean)[0];
         first.focus();
+        toggling = first.id !== "event"; // else the athlete is yet to be chosen
       } else {
+        toggling = false;
         var bar = document.getElementById("add-bar");
         if (bar) bar.focus();
       }
@@ -346,9 +362,11 @@
     }
   });
 
-  // Escape closes the panel, as its × does.
+  // Escape closes the panel, as its × does. Not from a dropdown, which Escape may only be closing
+  // (the page cannot tell): that would drop what was typed.
   document.addEventListener("keydown", function (event) {
     if (event.key !== "Escape" || event.defaultPrevented) return;
+    if (event.target.tagName === "SELECT") return;
     var close = document.querySelector("[data-add-panel] .close");
     if (close) close.click();
   });

@@ -390,3 +390,40 @@ def test_the_hint_follows_the_event(fake, web):
 def test_hints(kind, category, text):
     assert result_form.hint(Event(1, "E", kind, category)) == text
     assert result_form.hint(None) == "Like 13.45, or m:ss.ss"
+
+
+@pytest.mark.parametrize("mark", ["45.12.5", "45,12,5", "45:12.5", "2:15"])
+def test_a_distance_is_never_read_as_minutes(fake, web, mark):
+    response = web.post("/meets/2/add?athlete=2", data={"event": "15", "mark": mark})  # Discus
+    assert response.status_code == 422
+    assert field_errors(response.text) == [("mark-error", "A distance is metres, like 4.52.")]
+    assert fake.writes == []
+    # a time may be
+    response = web.post("/meets/2/add?athlete=2", data={"event": "6", "mark": mark})
+    assert response.status_code == 303
+
+
+def test_a_distance_in_metres_is_taken(fake, web):
+    assert (
+        web.post("/meets/2/add?athlete=2", data={"event": "15", "mark": "45.12"}).status_code == 303
+    )
+    assert added(fake)["Mark"] == "45.12"
+
+
+def test_the_confirmation_leaves_out_a_place_the_list_leaves_out(fake, web):
+    web.post("/meets/2/add?athlete=3", data={"event": "15", "mark": "20.5"})
+    added(fake).update(Value=20.5, Place=-1, IsPB=False, IsNewPB=False)
+    html = web.get("/meets/2/add?athlete=3&added=9").text
+    assert "data-announce>Added Discus: 20.50 m.</p>" in html
+
+
+def test_focus_and_old_messages_are_handled_with_scripting(web):
+    with web.get("/static/app.js") as response:
+        script = response.text
+    # the athlete the switcher chooses on the way is part of opening
+    assert 'elt.matches(".chip, .pick")' in script
+    assert 'toggling = first.id !== "event";' in script
+    # the last result is not said again, nor kept beside a failure
+    assert 'querySelectorAll("[data-announce]")' in script
+    # Escape in a dropdown leaves the panel open
+    assert 'if (event.target.tagName === "SELECT") return;' in script

@@ -20,6 +20,7 @@ RECENT = "Recent"
 RECENT_COUNT = 5
 NO_ATHLETE = "Choose an athlete."
 NO_EVENT = "Choose an event."
+NOT_METRES = "A distance is metres, like 4.52."
 BAD_PLACE = "Enter a place as a whole number, like 3."
 HINT = "Like 13.45, or m:ss.ss"  # no event chosen, or one of no known kind
 HINT_SECONDS = "Seconds, like 13.45"
@@ -56,11 +57,15 @@ class ResultForm:
     def check(self, events: Iterable[Event]) -> Entry | None:
         """What to store, or None with `errors` (or `warning`) set."""
         event_id = int(self.event) if _ID.fullmatch(self.event) else None
-        if event_id is None or all(e.id != event_id for e in events):
+        event = next((e for e in events if e.id == event_id), None)
+        if event is None:
             self.errors["event"] = NO_EVENT
         mark = marks.parse_mark(self.mark)
         if not mark.ok:
             self.errors["mark"] = mark.error
+        elif event and event.kind == "Distance" and ":" in mark.normalised:
+            # minutes and seconds (typed with a colon or dots) would be stored as a time
+            self.errors["mark"] = NOT_METRES
         place = None
         if self.place:
             place = int(self.place) if _PLACE.fullmatch(self.place) else 0

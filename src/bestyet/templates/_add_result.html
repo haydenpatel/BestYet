@@ -20,7 +20,7 @@
     <p class="problem" role="alert" data-save-failed="{{ not_saved }}"{% if not problem %} hidden{% endif %}>{{ problem or "" }}</p>
     {% if selected %}
     {% if added %}
-    <p class="added" role="status" data-announce>Added {{ added.event }}: {{ added.value|mark(kinds.get(added.event_id)) if added.value is not none else added.mark }}{% if added.place %}, {{ added.place|place }}{% endif %}.</p>
+    <p class="added" role="status" data-announce>Added {{ added.event }}: {{ added.value|mark(kinds.get(added.event_id)) if added.value is not none else added.mark }}{% if added.place and added.place > 0 %}, {{ added.place|place }}{% endif %}.</p>
     {% endif %}
     {% set errors = form.errors %}
     <form class="form" method="post" action="{{ url_for('add_result', meet_id=meet.id, athlete=selected.id) }}"
