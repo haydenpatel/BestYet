@@ -96,9 +96,7 @@ def test_the_panel_holds_the_result_as_grist_has_it(fake, web):
         assert f'<input type="hidden" name="{name}" value="{value}">' in html
     assert selected(html, "athlete") == ["Athlete A"]
     assert groups(html)[1] == ["100m"] and groups(html)[0][0] == ("Recent", ["800m", "100m"])
-    assert re.search(
-        r'<input id="mark" name="mark" value="13.20" required inputmode="decimal"', html
-    )
+    assert re.search(r'<input id="mark" name="mark" value="13.20" inputmode="decimal"', html)
     assert 'id="mark-hint">Seconds, like 13.45</p>' in html
     assert '<input id="place" name="place" value="1"' in html
     assert selected(html, "meet") == ["Demo Meet 2 · 18 Apr"]
@@ -412,3 +410,56 @@ def test_names_are_escaped(fake, web):
 def test_only_raw_inputs_can_be_written(app):
     with app.app_context(), pytest.raises(ValueError, match="Grade"):
         current_data().update_result(2, {"Mark": "13.1", "Grade": "Grade 9"})
+
+
+@pytest.mark.parametrize("stored", ["DNS", ""])
+def test_a_stored_mark_that_is_not_valid_does_not_block_the_rest(fake, web, stored):
+    row(fake, 2)["Mark"] = stored
+    html = web.get("/results/2/edit").text
+    assert f'<input id="mark" name="mark" value="{stored}" inputmode' in html  # not required
+    sent = {**OPENED, **SAME, "was_mark": stored, "mark": stored}
+    calls = logged(fake)
+    response = web.post("/results/2/edit", data={**sent, "place": "2", "meet": "1"})
+    assert response.status_code == 303
+    assert calls == ["GET Meets/records", "PATCH Results/records"]
+    assert row(fake, 2)["Place"] == 2 and row(fake, 2)["Mark"] == stored  # the mark is left alone
+    # changing it is checked as ever
+    response = web.post("/results/2/edit", data={**sent, "mark": "fast"})
+    assert response.status_code == 422 and field_errors(response.text)[0][0] == "mark-error"
+    if stored:
+        assert web.post("/results/2/edit", data={**sent, "mark": ""}).status_code == 422
+
+
+def test_the_visible_delete_button_is_the_one_disabled_while_sending(web):
+    html = web.get("/results/2/edit").text
+    form = re.search(r'<form class="delete-form" [^>]*hx-disabled-elt="([^"]*)"', html)[1]
+    assert form == "find .delete-tap, find .delete-fold button"
+    assert html.count('class="button secondary delete-tap"') == 1
+    fold = re.search(r'<details class="delete-fold">(.*?)</details>', html, re.DOTALL)[1]
+    assert '<button class="button danger" type="submit">Delete</button>' in fold
+
+
+def test_a_forged_number_is_no_athlete_event_meet_or_result(fake, web):
+    huge = "9" * 5000
+    for field in ("athlete", "event", "meet"):
+        response = edit(web, **{field: huge})
+        assert response.status_code == 422
+        assert field_errors(response.text)[0][0] == f"{field}-error"
+    forged = {**OPENED, "was_athlete": huge}
+    assert web.post("/results/2/edit", data={**forged, **SAME, "athlete": huge}).status_code == 422
+    assert web.get(f"/results/{huge}/edit").status_code == 404
+    assert web.post("/results/2/delete", data={"meet": huge, "athlete": huge}).status_code == 303
+    assert web.get(f"/meets/2/add?athlete={huge}").status_code == 200
+    assert fake.writes == [("POST", TABLE + "/data/delete")]
+
+
+def test_a_result_with_no_mark_is_said_without_it(fake, web):
+    row(fake, 2).update(Mark=None, Value=None, Place=0)
+    assert notice(web.get("/meets/2?athlete=1&saved=2").text) == "Saved 100m."
+    row(fake, 2).update(Place=3)
+    assert notice(web.get("/meets/2?athlete=1&saved=2").text) == "Saved 100m, 3rd."
+
+
+def test_what_a_delete_says_is_cut_when_it_is_sent(web):
+    response = web.post("/results/2/delete", data={"meet": "2", "athlete": "1", "label": "x" * 500})
+    assert response.headers["Location"].endswith("deleted=" + "x" * 60)

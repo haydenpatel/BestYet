@@ -34,7 +34,7 @@
       {% if errors.athlete %}<p class="field-error" id="athlete-error">{{ errors.athlete }}</p>{% endif %}
     </div>
     {{ event_field(form, event_groups, hints, hint, focus) }}
-    {{ mark_and_place(form, hints, hint, focus, "Save it again to keep it.") }}
+    {{ mark_and_place(form, hints, hint, focus, "Save it again to keep it.", false) }}
     <div class="field">
       <label for="meet">Meet</label>
       {% set known = meets|map(attribute="id")|map("string")|select("equalto", form.meet)|list %}
@@ -52,8 +52,10 @@
       <button class="button" type="submit">Save</button>
     </div>
   </form>
+  {# The button that is shown is the one disabled while sending: the fold-out's (hidden with
+     scripting) or the tap button (hidden without). #}
   <form class="delete-form" method="post" action="{{ url_for('delete_result', result_id=editing) }}"
-        hx-replace-url="true" hx-disabled-elt="find button" hx-request='{"timeout": 20000}' data-return="{{ back }}">
+        hx-replace-url="true" hx-disabled-elt="find .delete-tap, find .delete-fold button" hx-request='{"timeout": 20000}' data-return="{{ back }}">
     <input type="hidden" name="meet" value="{{ form.was.meet }}">
     <input type="hidden" name="athlete" value="{{ form.was.athlete }}">
     <input type="hidden" name="label" value="{{ label }}">

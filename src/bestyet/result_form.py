@@ -36,9 +36,14 @@ _ID = re.compile(r"[0-9]{1,9}")
 EDITED = {"athlete": "Athlete", "event": "Event", "meet": "Meet", "mark": "Mark", "place": "Place"}
 
 
+def parse_id(text: str) -> int | None:
+    """A row id as sent: only a plain, short number (a forged long one is no id)."""
+    return int(text) if _ID.fullmatch(text) else None
+
+
 def _row_id(text: str, rows: Iterable[Athlete | Event | Meet]) -> int | None:
     """The row id sent, if it is one of `rows`."""
-    row_id = int(text) if _ID.fullmatch(text) else None
+    row_id = parse_id(text)
     return row_id if any(r.id == row_id for r in rows) else None
 
 
@@ -100,19 +105,22 @@ class ResultForm:
         confirmed = mark.normalised if mark.ok and mark.warning else ""
         return cls(**fields, confirmed=confirmed, was=dict(fields))
 
-    def _mark_and_place(self, event: Event | None) -> tuple[marks.MarkResult, int | None]:
+    def _mark(self, event: Event | None) -> marks.MarkResult:
         mark = marks.parse_mark(self.mark)
         if not mark.ok:
             self.errors["mark"] = mark.error
         elif event and event.kind == "Distance" and ":" in mark.normalised:
             # minutes and seconds (typed with a colon or dots) would be stored as a time
             self.errors["mark"] = NOT_METRES
+        return mark
+
+    def _place(self) -> int | None:
         place = None
         if self.place:
             place = int(self.place) if _PLACE.fullmatch(self.place) else 0
             if not place:
                 self.errors["place"] = BAD_PLACE
-        return mark, place
+        return place
 
     def _confirm(self, mark: marks.MarkResult) -> bool:
         """False, with `warning` set, for a mark to warn about that was not confirmed."""
@@ -129,7 +137,7 @@ class ResultForm:
         if event_id is None:
             self.errors["event"] = NO_EVENT
         event = next((e for e in events if e.id == event_id), None)
-        mark, place = self._mark_and_place(event)
+        mark, place = self._mark(event), self._place()
         if self.errors or not self._confirm(mark):
             return None
         return Entry(event_id, mark.normalised, place)
@@ -155,19 +163,23 @@ class ResultForm:
             text = getattr(self, key)
             if not _ID.fullmatch(text) or changed[key] and _row_id(text, rows()) is None:
                 self.errors[key] = message
-        event = None
-        if "event" not in self.errors and _ID.fullmatch(self.event):
-            mark = marks.parse_mark(self.mark)
-            if changed["event"] or changed["mark"] and mark.ok and ":" in mark.normalised:
-                event = next((e for e in events() if e.id == int(self.event)), None)
-        mark, place = self._mark_and_place(event)
-        if self.errors or not self._confirm(mark):
+        # An unchanged mark is not checked: one Grist holds that is not a valid mark (DNS, or
+        # none) does not stop the rest of the result being edited.
+        mark = event = None
+        if changed["mark"]:
+            parsed = marks.parse_mark(self.mark)
+            if "event" not in self.errors and parsed.ok and ":" in parsed.normalised:
+                # a distance has no minutes; unless the event changed, only now is it read
+                event = next((e for e in events() if e.id == parse_id(self.event)), None)
+            mark = self._mark(event)
+        place = self._place()
+        if self.errors or mark and not self._confirm(mark):
             return None
         values = {
-            "athlete": int(self.athlete),
-            "event": int(self.event),
-            "meet": int(self.meet),
-            "mark": mark.normalised,
+            "athlete": parse_id(self.athlete),
+            "event": parse_id(self.event),
+            "meet": parse_id(self.meet),
+            "mark": mark and mark.normalised,
             "place": place,
         }
         return {column: values[key] for key, column in EDITED.items() if changed[key]}

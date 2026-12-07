@@ -12,6 +12,8 @@ from bestyet.config import Config, ConfigError
 from bestyet.data import Data, Meet, Result, current_data
 from bestyet.grist import REQUEST_TIMEOUT, GristClient, GristError
 
+LABEL_MOST = 60  # characters of a deleted result's description kept in the address
+
 
 class StartupError(click.ClickException):
     """The app cannot start; the message is printed as is (`flask run` shows `Error: ...`)."""
@@ -171,9 +173,10 @@ def create_app(
         return save_meet(meet_id)
 
     def describe(r: Result, kinds: dict, place: bool = True) -> str:
-        """A result as the screens say it: "100m: 13.20 s, 1st"."""
+        """A result as the screens say it: "100m: 13.20 s, 1st". With no mark (or place), those
+        parts are left out."""
         mark = marks.format_value(r.value, kinds.get(r.event_id)) if r.value is not None else r.mark
-        said = f"{r.event or 'Result'}: {mark}"
+        said = f"{r.event or 'Result'}: {mark}" if mark else r.event or "Result"
         return f"{said}, {meets.ordinal(r.place)}" if place and r.place and r.place > 0 else said
 
     def notice(meet: Meet, results: list[Result], kinds: dict):
@@ -182,7 +185,7 @@ def create_app(
         if request.args.get("gone"):
             return errors.GONE, None
         if deleted := request.args.get("deleted"):
-            return f"Deleted {deleted[:60]}." if deleted != "1" else "Result deleted.", None
+            return f"Deleted {deleted[:LABEL_MOST]}." if deleted != "1" else "Result deleted.", None
         saved = next((r for r in results if r.id == request.args.get("saved", type=int)), None)
         if saved is None:
             return None, None
@@ -232,7 +235,7 @@ def create_app(
             if form is None:
                 return view
             selected = None
-            picker = int(form.athlete) if form.athlete.isdecimal() else None
+            picker = result_form.parse_id(form.athlete)
             view.update(
                 form=form,
                 meets=meets.newest_first(all_meets),
@@ -394,7 +397,7 @@ def create_app(
             if isinstance(page, tuple):  # shown again: at the address of the page, which loads
                 page += ({"HX-Replace-Url": url_for("edit_result", result_id=result_id)},)
             return page
-        label = request.form.get("label", "").strip()
+        label = request.form.get("label", "").strip()[:LABEL_MOST]
         return after_result(meet_id, athlete_id, deleted=label or 1)
 
     @app.get("/results/<int:result_id>/delete")

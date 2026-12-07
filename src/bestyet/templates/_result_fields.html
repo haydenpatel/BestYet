@@ -26,14 +26,15 @@
 </div>
 {% endmacro %}
 
-{# Mark and place side by side. `again` ends the warning: how to keep the mark. #}
-{% macro mark_and_place(form, hints, hint, focus, again) %}
+{# Mark and place side by side. `again` ends the warning: how to keep the mark. Editing, a mark
+   Grist holds that is blank is no reason to stop the rest being saved, so it is not `required`. #}
+{% macro mark_and_place(form, hints, hint, focus, again, required=true) %}
 {% set errors = form.errors %}
 {% set shown = hints.get(form.event|int, hint) if form.event else hint %}
 <div class="field-row">
   <div class="field mark">
     <label for="mark">Mark</label>
-    <input id="mark" name="mark" value="{{ form.mark }}" required inputmode="decimal" autocomplete="off"
+    <input id="mark" name="mark" value="{{ form.mark }}"{% if required %} required{% endif %} inputmode="decimal" autocomplete="off"
       {%- if errors.mark %} aria-invalid="true" aria-describedby="mark-error mark-hint"
       {%- elif form.warning %} aria-describedby="mark-warning mark-hint"
       {%- else %} aria-describedby="mark-hint"{% endif %}
