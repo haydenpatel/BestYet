@@ -322,6 +322,8 @@ def test_a_failed_save_keeps_the_page_with_scripting(web):
         script = response.text
     assert "event.detail.xhr.status === 502 && saveFailedSlot(event.detail)" in script
     assert "slot.textContent = slot.dataset.saveFailed;" in script
+    # in a response's event `elt` is the page's target: the form is the request's
+    assert "detail.requestConfig && detail.requestConfig.elt" in script
 
 
 def test_results_from_another_site_are_refused(fake, web):
