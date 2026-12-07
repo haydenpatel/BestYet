@@ -37,7 +37,8 @@ SUGGESTION_HINT = (
 
 
 MEET_LABEL_SUGGESTION = "Grist's meet picker can't tell same-named meets apart"
-MEET_LABEL_TIP = "Tip: to tell same-named meets apart in Grist, run bestyet-init."  # the app's
+# What the app shows for that suggestion; the log, with SUGGESTION_HINT, says what to do.
+MEET_LABEL_TIP = "The Grist document needs an update. See the app log for details."
 # Suggestions that read as MEET_LABEL_SUGGESTION: Meets.Label missing, Results.Meet not showing it.
 _TIPS = {
     ("Meets.Label", "missing"): MEET_LABEL_SUGGESTION,

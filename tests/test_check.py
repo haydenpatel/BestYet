@@ -556,9 +556,13 @@ def test_app_starts_on_an_older_document_and_shows_the_tip(caplog):
     fake.writes.clear()
     app = create_app(CONFIG, transport=fake.transport)
     assert f"Suggestions:\n  - {MEET_LABEL_SUGGESTION}" in caplog.text
+    assert "To apply them, run bestyet-init" in caplog.text  # what the screen sends admins to
     page = app.test_client().get("/meets")
     assert page.status_code == 200
-    assert f'<p class="note tip">{MEET_LABEL_TIP}</p>' in page.text
+    assert (
+        '<p class="note tip">The Grist document needs an update. See the app log for details.</p>'
+        in page.text
+    )
     assert fake.writes == []
 
 

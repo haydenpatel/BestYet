@@ -94,7 +94,7 @@ Grist keeps a summary table only while a view section uses it. The contract ther
 ### Ref columns show names
 `Results.Athlete`, `Results.Event` and `Implements.Event` show the target's `Name`, not the row id (Grist `visibleCol`), and so do the summary table's Athlete, Event and `BestMeet` columns. `Results.Meet` shows `Meets.Label`, so meets with the same name can be told apart.
 
-On a document without `Meets.Label`, or whose `Results.Meet` shows another column, the startup log and `--check` list the suggestion "Grist's meet picker can't tell same-named meets apart", and the Meets screen shows "Tip: to tell same-named meets apart in Grist, run bestyet-init." The app still starts. The tip stays until the app is restarted after `bestyet-init`.
+On a document without `Meets.Label`, or whose `Results.Meet` shows another column, the startup log and `--check` list the suggestion "Grist's meet picker can't tell same-named meets apart" with the hint to run `bestyet-init`, and the Meets screen shows "The Grist document needs an update. See the app log for details." The app still starts. The tip stays until the app is restarted after `bestyet-init`.
 
 ### Reference formulas (to recreate the schema in a fresh document)
 
