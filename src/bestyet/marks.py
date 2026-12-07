@@ -6,15 +6,19 @@ here first. Accepted formats (surrounding whitespace is ignored):
 * a plain number: ``2.98``, ``13.45``, ``7`` (seconds, or metres for a throw or jump)
 * ``m:ss.ss``: ``2:15.30`` (minutes, then exactly two digits of seconds below 60,
   decimals optional)
-* a comma may be used as the decimal separator: ``2,98``
+* ``m.ss.ss``: ``2.15.30``, the same as ``2:15.30``, for keypads with no colon. It needs
+  exactly two separators, two digits between them and digits after the second; anything else
+  with two separators (``1.2.3``) is not a mark, and ``2.15`` alone is a plain number
+* a comma may be used as the decimal separator: ``2,98``, ``2,15,30``
 * on a plain number only, one trailing unit, ``m`` or ``s`` in either case,
-  optionally after a space: ``2.98s``, ``5.20 m`` (not allowed on ``m:ss``)
+  optionally after a space: ``2.98s``, ``5.20 m`` (not allowed on ``m:ss`` or ``m.ss.ss``)
 
 Marks must be greater than zero, with at most six decimals. More than two
 decimals is allowed but warns.
 
 On success ``normalised`` is the text to store: ``.`` as the separator, no unit
-and no leading zeros (``007`` becomes ``7``, ``02:15.30`` becomes ``2:15.30``).
+and no leading zeros (``007`` becomes ``7``, ``02:15.30`` becomes ``2:15.30``), and
+``m.ss.ss`` written ``m:ss.ss`` (``2.15.30`` becomes ``2:15.30``).
 The Grist formula turns that text into exactly ``value``.
 """
 
@@ -24,6 +28,7 @@ from dataclasses import dataclass
 
 _PLAIN = re.compile(r"(?P<whole>[0-9]{1,6})(?:[.,](?P<frac>[0-9]+))?")
 _MINUTES = re.compile(r"(?P<min>[0-9]{1,4}):(?P<sec>[0-9]+)(?:[.,](?P<frac>[0-9]+))?")
+_DOTTED = re.compile(r"(?P<min>[0-9]{1,4})[.,](?P<sec>[0-9]{2})[.,](?P<frac>[0-9]+)")
 _MAX_DECIMALS = 6
 
 MSG_EMPTY = "Enter a mark, for example 2.98 or 2:15.30."
@@ -79,7 +84,7 @@ def parse_mark(text: str) -> MarkResult:
     if unit:
         s = s[:-1].rstrip()
 
-    if m := _MINUTES.fullmatch(s):
+    if m := _MINUTES.fullmatch(s) or _DOTTED.fullmatch(s):
         if unit:
             return _fail(MSG_UNIT)
         if len(m["sec"]) != 2:

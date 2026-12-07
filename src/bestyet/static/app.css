@@ -11,6 +11,7 @@
   --on-accent: #ffffff;
   --tab-active: var(--accent); /* label of the current tab */
   --error: var(--accent); /* text of a form message */
+  --danger: #b3261e; /* Delete, once asked: white text on it is over 4.5:1 */
   /* Gold, for the New PB badge. */
   --badge-bg: #f2b705;
   --badge-text: #241a00;
@@ -31,6 +32,7 @@
     --on-accent: #ffffff;
     --tab-active: var(--text);
     --error: #ff8a70; /* the accent is too dim for text here */
+    --danger: #c9372e;
     --badge-bg: #f6c744;
     --badge-text: #241a00;
   }
@@ -64,7 +66,11 @@ header, main {
 
 header { padding-top: max(16px, env(safe-area-inset-top)); }
 main { flex: 1; padding-bottom: 24px; }
-h1 { margin: 0 0 12px; font-size: 1.5rem; line-height: 1.2; }
+h1 { margin: 0; font-size: 1.5rem; line-height: 1.2; }
+
+/* The heading, with a page's own button (+ New on Meets) on its right. */
+.title { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 12px; }
+.button.small { flex: none; padding: 4px 16px; }
 .note { color: var(--muted); }
 
 /* Personal bests: a card per category, two lines per best. A long event name wraps beside the
@@ -163,8 +169,6 @@ header .meet-detail { margin: -8px 0 12px; }
   text-decoration: none;
 }
 
-.new { margin: 0 0 16px; }
-
 /* New and Edit meet: one field per row, labels above, full width. */
 .form { display: flex; flex-direction: column; gap: 16px; }
 .field { display: flex; flex-direction: column; gap: 4px; }
@@ -196,28 +200,105 @@ header .meet-detail { margin: -8px 0 12px; }
 }
 .problem a { color: inherit; }
 
-/* Add result, at the top of a meet: the chips, then the form. Mark and place share a row while
-   both fit; with large text the place goes under the mark. */
-.add-result { margin-bottom: 24px; }
-.add-result .category { margin-top: 0; }
-.add-result .switcher { margin-bottom: 16px; }
+/* Add result: a bar over the tabs, and the panel it opens above it, over the results. The panel
+   scrolls within itself when it is taller than the room above the bar. Mark and place share a
+   row while both fit; with large text the place goes under the mark. */
+.add-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: var(--tap);
+  padding: 0 var(--gutter-right) 0 var(--gutter-left);
+  border-top: 1px solid var(--outline);
+  background: var(--surface);
+  color: var(--tab-active);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.add-sign { display: inline-block; font-size: 1.375rem; line-height: 1; transition: transform 0.2s; }
+.add-bar[aria-expanded="true"] .add-sign { transform: rotate(45deg); }
+
+.panel {
+  max-height: calc(100vh - 140px);
+  max-height: calc(100dvh - 140px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 var(--gutter-right) 16px var(--gutter-left);
+  border-top: 1px solid var(--outline);
+  border-radius: 16px 16px 0 0;
+  background: var(--bg);
+  box-shadow: 0 -8px 24px rgb(0 0 0 / 0.2);
+}
+
+.panel > * { max-width: 40rem; margin-right: auto; margin-left: auto; }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.panel-head h2 { margin: 0; font-size: 1.125rem; }
+
+.close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--tap);
+  min-height: var(--tap);
+  margin-right: -12px;
+  color: var(--text);
+  font-size: 1.75rem;
+  line-height: 1;
+  text-decoration: none;
+}
+
+.panel .switcher { margin-bottom: 16px; }
+.panel .problem { margin-bottom: 16px; }
+.panel .problem[hidden] { display: none; }
 .field-row { display: flex; flex-wrap: wrap; gap: 16px; }
 .field-row .mark { flex: 2 1 10rem; }
 .field-row .place { flex: 1 1 7rem; }
 .hint { margin: 0; color: var(--muted); font-size: 0.9375rem; }
 .added { margin: 0 0 16px; font-weight: 600; }
 
+/* Opened from the bar (app.js): it slides up. */
+.panel.opening { animation: slide-up 0.2s ease-out; }
+
+@keyframes slide-up { from { transform: translateY(100%); } }
+
+/* A result just added: lit up, then fading. */
+.card li.just-added { animation: lit 2.5s ease-out; }
+
+@keyframes lit { from { background: var(--badge-bg); color: var(--badge-text); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .panel.opening, .card li.just-added { animation: none; }
+  .add-sign { transition: none; }
+  /* Without the fade, it stays marked. */
+  .card li.just-added { box-shadow: inset 4px 0 0 var(--accent); }
+}
+
 .actions { display: flex; flex-wrap: wrap; gap: 12px; }
 .actions .button { flex: 1 1 8rem; font: inherit; font-weight: 600; cursor: pointer; }
 .button.secondary { border-color: var(--line); background: var(--surface); color: var(--text); }
 .button:disabled { opacity: 0.4; cursor: default; }
 
-/* Edit result: Delete, folded away under the form until it is opened. */
-.delete { margin-top: 32px; }
-.delete summary { display: flex; list-style: none; cursor: pointer; }
-.delete summary::-webkit-details-marker { display: none; }
-.delete p { margin: 16px 0; font-weight: 600; }
-.delete button { scroll-margin-bottom: calc(72px + env(safe-area-inset-bottom)); } /* the tabs */
+/* Edit result, in the panel: Delete under the form. Without scripting a fold-out holds the question
+   and the button; with it (app.js adds `tap`) one button asks by turning red on the first tap. */
+.delete-form { margin-top: 16px; }
+.delete-fold summary { display: flex; list-style: none; cursor: pointer; }
+.delete-fold summary::-webkit-details-marker { display: none; }
+.delete-fold p { margin: 16px 0; font-weight: 600; }
+.delete-fold .button { width: 100%; font: inherit; font-weight: 600; cursor: pointer; }
+.delete-tap { display: none; width: 100%; font: inherit; font-weight: 600; cursor: pointer; }
+.delete-form.tap .delete-fold { display: none; }
+.delete-form.tap .delete-tap { display: flex; }
+.button.danger, .delete-tap.armed {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: var(--on-accent);
+}
+
+/* A result that was opened to edit stays marked while its panel is open. */
+.card li.editing { box-shadow: inset 4px 0 0 var(--accent); }
+.notice { margin-top: 0; }
 
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 
@@ -285,9 +366,10 @@ header .meet-detail { margin: -8px 0 12px; }
   pointer-events: none;
 }
 
+/* The tabs and any bar of the page's own, kept at the bottom of the screen. */
+.foot { position: sticky; bottom: 0; z-index: 1; }
+
 .tabs {
-  position: sticky;
-  bottom: 0;
   display: flex;
   padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   border-top: 1px solid var(--outline);
@@ -307,7 +389,7 @@ header .meet-detail { margin: -8px 0 12px; }
   text-decoration: none;
 }
 
-.tabs a[aria-current="page"] { border-top-color: var(--accent); color: var(--tab-active); }
+.tabs a[aria-current="page"], .tabs a.current { border-top-color: var(--accent); color: var(--tab-active); }
 
 /* Page changes (app.js). The tapped chip or tab takes over the "current" look at once. */
 .chips.choosing .chip[aria-current="true"]:not(.chosen) {

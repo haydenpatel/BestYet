@@ -2,6 +2,7 @@
 
 import json
 
+import httpx
 import pytest
 from fake_grist import BASE, DOC, FakeGrist
 from init_helpers import (
@@ -9,17 +10,21 @@ from init_helpers import (
     DEFAULTS,
     ENV,
     ENV_NO_DOC,
+    answers_from,
     before_nth_get,
+    drifted_tables,
     event_names,
     full_fake,
     full_tables,
     incomplete_fake,
     run,
+    server_error,
 )
 
 from bestyet import dates, marks, schema
+from bestyet.check import Findings, check_document
 from bestyet.config import Config
-from bestyet.grist import GristClient
+from bestyet.grist import GristClient, GristError
 from bestyet.init_plan import implement_event_names
 from bestyet.init_steps import AddColumns, CreateTable
 
@@ -142,13 +147,28 @@ def test_choices_and_the_default_division_label(fresh):
     assert "label" not in fresh.tables["Implements"]["Division"]
 
 
-# Re-runs only add what is missing and never change what the owner has.
+# Re-runs add what is missing and change only what the contract owns.
 
 
 def test_second_run_writes_nothing(fresh):
     fresh.writes.clear()
     assert run(fresh) == 0
     assert fresh.writes == []
+
+
+def test_a_failed_trigger_update_is_fixed_by_a_rerun(capsys):
+    fake = FakeGrist()
+    server_error(fake, lambda r: r.method == "PATCH" and b"recalcDeps" in r.content)
+    assert run(fake) == 1
+    err = capsys.readouterr().err
+    assert "Grade, Division, Implement (filled in automatically) (failed; may be" in err
+    assert "(failed; may be partly applied)" in err
+    assert "Then run bestyet-init again; it adds what is missing." in err
+    fake.transport = httpx.MockTransport(fake.handle)  # Grist answers again
+    assert run(fake) == 0
+    out = capsys.readouterr().out
+    assert "Results.Grade: recalculate when Athlete changes (now for new rows only)" in out
+    assert _matches(fake)
 
 
 def test_complete_document_is_left_alone():
@@ -160,23 +180,25 @@ def test_partial_document_gets_only_the_missing_parts():
     tables = full_tables()
     del tables["Meets"]
     del tables["Results"]["Mark"]
-    tables["Athletes"]["Name"] = {"type": "Numeric"}  # wrong type: left as is
+    tables["Athletes"]["Name"]["type"] = "Numeric"  # wrong type: left as is
     fake = full_fake(tables)
     assert run(fake) == 0
     assert set(fake.tables["Meets"]) == {"Name", "Date", "Location", "ResultCount"}
     assert fake.tables["Results"]["Mark"] == {"type": "Text"}
-    assert fake.tables["Athletes"]["Name"] == {"type": "Numeric"}
+    assert fake.tables["Athletes"]["Name"]["type"] == "Numeric"
     assert len([w for w in fake.writes if w[0] == "POST"]) == 3
 
 
-def test_visible_col_is_set_only_where_unset():
+def test_visible_col_is_set_where_unset_and_changed_where_it_shows_another_column(capsys):
     tables = full_tables()
-    tables["Results"]["Athlete"]["visibleCol"] = 77  # the owner's choice
+    tables["Results"]["Athlete"]["visibleCol"] = tables["Athletes"]["Grade"]["colRef"]
     del tables["Results"]["Event"]["visibleCol"]
     fake = full_fake(tables)
     assert run(fake) == 0
-    assert fake.tables["Results"]["Athlete"]["visibleCol"] == 77
-    assert fake.tables["Results"]["Event"]["visibleCol"] == fake.refs[("Events", "Name")]
+    assert "Results.Athlete: show Athletes.Name (now Athletes.Grade)" in capsys.readouterr().out
+    for column, target in (("Athlete", "Athletes"), ("Event", "Events")):
+        assert fake.tables["Results"][column]["visibleCol"] == fake.refs[(target, "Name")]
+        assert fake.display[("Results", fake.refs[("Results", column)])] == f"${column}.Name"
 
 
 @pytest.mark.parametrize("name", ["Personal bests", "personal bests", "  PERSONAL BESTS "])
@@ -503,3 +525,102 @@ def test_default_table_is_fully_rechecked_right_before_removal(capsys, change, r
     assert run(fake, *CREATE, env=ENV_NO_DOC) == 0
     assert "Table1" in fake.tables and removals(fake) == []
     assert f"Table1 not removed: {reason}" in capsys.readouterr().out
+
+
+# Changes to existing columns.
+
+
+def _matches(fake):
+    """No differences and no suggestions."""
+    config = Config.from_env(ENV)
+    with GristClient(BASE, DOC, config.grist_api_key, transport=fake.transport) as client:
+        return check_document(client) == Findings()
+
+
+def test_a_confirmed_run_brings_an_existing_document_up_to_the_contract(monkeypatch, capsys):
+    fake = full_fake(drifted_tables())
+    assert not _matches(fake)
+    answers_from(monkeypatch, "y\n")
+    assert run(fake, yes=False) == 0
+    meets, results = fake.tables["Meets"], fake.tables["Results"]
+    assert meets["ResultCount"]["formula"] == schema.RESULT_COUNT_FORMULA
+    deps = results["Implement"]["recalcDeps"]
+    assert deps == ["L", fake.refs[("Results", "Event")], fake.refs[("Results", "Division")]]
+    assert results["Meet"]["visibleCol"] == fake.refs[("Meets", "Name")]
+    assert fake.display[("Results", fake.refs[("Results", "Meet")])] == "$Meet.Name"
+    assert _matches(fake)
+    fake.writes.clear()
+    assert run(fake) == 0 and fake.writes == []  # nothing left to change
+
+
+@pytest.mark.parametrize("answer", ["n\n", "\n"])
+def test_declining_changes_nothing(monkeypatch, capsys, answer):
+    fake = full_fake(drifted_tables())
+    answers_from(monkeypatch, answer)
+    assert run(fake, yes=False) == 0
+    assert fake.writes == []
+    assert full_fake(drifted_tables()).tables == fake.tables
+
+
+def test_without_a_terminal_changes_need_yes(monkeypatch, capsys):
+    fake = full_fake(drifted_tables())
+    answers_from(monkeypatch, "y\n", tty=False)
+    assert run(fake, yes=False) == 1
+    assert fake.writes == []
+    assert run(fake) == 0 and _matches(fake)
+
+
+def test_a_change_writes_only_the_contract_fields_and_no_rows():
+    fake = full_fake(drifted_tables())
+    fake.rows["Results"] = [{"id": 1, "fields": {"Mark": "12.5", "Implement": "1kg"}}]
+    before = {t: {c: dict(f) for c, f in cols.items()} for t, cols in fake.tables.items()}
+    assert run(fake) == 0
+    assert fake.rows["Results"] == [{"id": 1, "fields": {"Mark": "12.5", "Implement": "1kg"}}]
+    for table, cols in fake.tables.items():
+        for column, fields in cols.items():
+            changed = {k for k in fields if fields[k] != before[table][column].get(k)}
+            assert changed <= {"formula", "recalcWhen", "recalcDeps", "visibleCol"}, column
+    assert ("POST", "/api/docs/DOC_ID_HERE/tables/Results/records") not in fake.writes
+
+
+def test_kept_columns_are_left_as_they_are(capsys):
+    tables = drifted_tables()
+    del tables["Results"]["Athlete"]["visibleCol"]
+    fake = full_fake(tables)
+    env = {**ENV, "BESTYET_KEEP_COLUMNS": "Meets.ResultCount,Results.Athlete"}
+    assert run(fake, env=env) == 0
+    assert "Kept as they are (listed in BESTYET_KEEP_COLUMNS):\n  - Meets.ResultCount\n" in (
+        capsys.readouterr().out
+    )
+    assert (
+        fake.tables["Meets"]["ResultCount"]["formula"] == tables["Meets"]["ResultCount"]["formula"]
+    )
+    assert "visibleCol" not in fake.tables["Results"]["Athlete"]
+    assert fake.tables["Results"]["Meet"]["visibleCol"] == fake.refs[("Meets", "Name")]
+
+
+def test_a_formula_and_a_trigger_change_in_one_table_both_apply():
+    tables = full_tables()
+    results = tables["Results"]
+    results["Grade"]["formula"] = "$Athlete.Name"
+    results["Implement"]["recalcDeps"] = ["L", results["Event"]["colRef"]]
+    results["Division"]["formula"] = "$Athlete.Grade"
+    results["Division"]["recalcDeps"] = None
+    fake = full_fake(tables)
+    assert run(fake) == 0
+    assert _matches(fake)
+    patches = [
+        w for w in fake.writes if w == ("PATCH", "/api/docs/DOC_ID_HERE/tables/Results/columns")
+    ]
+    assert len(patches) == 3  # formula; recalc; formula and recalc
+
+
+def test_the_fake_refuses_mixed_fields_in_one_column_update():
+    fake = full_fake()
+    key = Config.from_env(ENV).grist_api_key
+    mixed = [
+        {"id": "Grade", "fields": {"formula": "x"}},
+        {"id": "Mark", "fields": {"type": "Text"}},
+    ]
+    with GristClient(BASE, DOC, key, transport=fake.transport) as c, pytest.raises(GristError):
+        c.update_columns("Results", mixed)

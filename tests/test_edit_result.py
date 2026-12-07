@@ -1,15 +1,16 @@
 import json
 import re
 
+import httpx
 import pytest
 from fake_grist import KEY
-from test_add_result import field_errors, groups
+from test_add_result import NOT_SAVED, bar, field_errors, groups, problem
 
 from bestyet.data import current_data
 from bestyet.grist import DEFAULT_TIMEOUT
 
 TABLE = "/api/docs/DOC_ID_HERE/tables/Results"
-# Result 2: Athlete A's 100m in Demo Meet 2, "13.20", 1st.
+# Result 2: Athlete A's 100m in Demo Meet 2, "13.20", 1st. Result 5: Athlete B's Discus there.
 OPENED = {
     "was_athlete": "1",
     "was_event": "3",
@@ -18,6 +19,7 @@ OPENED = {
     "was_place": "1",
 }
 SAME = {"athlete": "1", "event": "3", "meet": "2", "mark": "13.20", "place": "1"}
+READS = {t: f"GET {TABLE.replace('Results', t)}/records" for t in ("Athletes", "Events", "Meets")}
 
 
 def row(fake, result_id):
@@ -41,40 +43,72 @@ def logged(fake):
     return calls
 
 
+def fail_once(fake, line):
+    handle, failed = fake.transport.handler, []
+
+    def answer(request):
+        if not failed and f"{request.method} {request.url.path}" == line:
+            failed.append(line)
+            return httpx.Response(500, json={"error": "boom"})
+        return handle(request)
+
+    fake.transport.handler = answer
+
+
 def selected(html, field):
     picker = re.search(rf'<select id="{field}".*?</select>', html, re.DOTALL)[0]
     return re.findall(r"<option [^>]*\bselected\b[^>]*>([^<]*)</option>", picker)
 
 
-def test_a_meets_results_open_to_be_edited(web):
+def notice(html):
+    found = re.search(r'<p class="added notice" role="status" data-announce>([^<]*)</p>', html)
+    return found and found[1]
+
+
+def lit(html):
+    return re.findall(r'<li class="just-added">\s*<a class="row-link" id="result-(\d+)"', html)
+
+
+def test_a_result_row_opens_its_edit_panel_as_a_page_of_its_own(fake, web):
     html = web.get("/meets/2").text
-    links = re.findall(r'<li><a class="row-link" href="([^"]*)">', html)
-    assert links == [f"/results/{i}/edit" for i in (2, 3, 5, 8, 7)]
+    links = re.findall(r'<a class="row-link" id="result-(\d+)" href="([^"]*)"([^>]*)>', html)
+    assert [(i, href) for i, href, _ in links] == [
+        (str(i), f"/results/{i}/edit") for i in (2, 3, 5, 8, 7)
+    ]
+    assert 'hx-replace-url="true" hx-swap="outerHTML show:none" data-add-toggle' in links[0][2]
+    assert "data-add-panel" not in html and fake.writes == []
 
 
-def test_the_form_holds_the_result_as_grist_has_it(fake, web):
+def test_the_panel_holds_the_result_as_grist_has_it(fake, web):
     html = web.get("/results/2/edit").text
-    assert "<title>Edit result - BestYet</title>" in html and "<h1>Edit result</h1>" in html
-    assert 'action="/results/2/edit"' in html
-    names = re.findall(r'<(?:input|select) (?:id="\w+" |type="hidden" )?name="(\w+)"', html)
-    assert names == [*OPENED, "athlete", "event", "mark", "place", "meet", "meet", "athlete"]
+    assert "<title>Edit result - Demo Meet 2 - BestYet</title>" in html
+    assert "<h1>Demo Meet 2</h1>" in html and 'class="card"' in html  # the meet stays behind
+    assert '<h2 id="add-title">Edit result</h2>' in html
+    assert (
+        '<a class="close" href="/meets/2" hx-replace-url="true" data-add-toggle '
+        'data-return="result-2" aria-label="Close Edit result">×</a>' in html
+    )
+    assert bar(html).groups() == ("/meets/2/add", "false")
+    assert re.findall(r'<li class="editing">\s*<a class="row-link" id="result-(\d+)"', html) == [
+        "2"
+    ]
     for name, value in OPENED.items():
         assert f'<input type="hidden" name="{name}" value="{value}">' in html
     assert selected(html, "athlete") == ["Athlete A"]
-    assert groups(html)[1] == ["100m"]
-    assert groups(html)[0][0] == ("Recent", ["800m", "100m"])
+    assert groups(html)[1] == ["100m"] and groups(html)[0][0] == ("Recent", ["800m", "100m"])
     assert re.search(
         r'<input id="mark" name="mark" value="13.20" required inputmode="decimal"', html
     )
+    assert 'id="mark-hint">Seconds, like 13.45</p>' in html
     assert '<input id="place" name="place" value="1"' in html
     assert selected(html, "meet") == ["Demo Meet 2 · 18 Apr"]
     assert re.findall(r'<option value="\d+"[^>]*>(Demo Meet[^<]*)<', html) == [
         "Demo Meet 2 · 18 Apr",
         "Demo Meet 1 · 7 Mar",
     ]
-    assert '<a class="button secondary" href="/meets/2">Cancel</a>' in html
-    assert 'href="/meets" aria-current="page">Meets</a>' in html
+    assert 'action="/results/2/edit"' in html and ">Save</button>" in html
     assert "autofocus" not in html and "confirmed" not in html
+    assert 'href="/meets" class="current"' in html
     assert fake.writes == []
 
 
@@ -83,6 +117,11 @@ def test_an_unknown_result_is_not_found(web, path):
     response = web.get(path)
     assert response.status_code == 404
     assert "That page does not exist." in response.text
+
+
+def test_a_result_with_no_meet_is_not_found(fake, web):
+    row(fake, 2)["Meet"] = 0
+    assert web.get("/results/2/edit").status_code == 404
 
 
 def test_only_what_was_changed_is_sent_and_nothing_is_read_first(fake, web):
@@ -98,10 +137,10 @@ def test_only_what_was_changed_is_sent_and_nothing_is_read_first(fake, web):
 def test_a_changed_athlete_event_or_meet_is_checked_and_sent(fake, web):
     calls = logged(fake)
     response = edit(web, athlete="3", event="4", meet="1")
-    assert response.headers["Location"] == "/meets/1?athlete=3&saved=2"
-    reads = ["GET Athletes/records", "GET Events/records", "GET Meets/records"]
-    assert calls == [*reads, "PATCH Results/records"]
-    assert fake.writes == [("PATCH", TABLE + "/records")]
+    assert response.headers["Location"] == "/meets/2?athlete=3&saved=2"  # the meet it was opened on
+    assert calls == ["GET Athletes/records", "GET Events/records", "GET Meets/records"] + [
+        "PATCH Results/records"
+    ]
     fields = row(fake, 2)
     assert (fields["Athlete"], fields["Event"], fields["Meet"]) == (3, 4, 1)
 
@@ -122,19 +161,32 @@ def test_the_patch_holds_raw_inputs_only(fake, web):
     ]
 
 
-def test_nothing_changed_sends_nothing(fake, web):
+def test_nothing_changed_sends_nothing_and_closes(fake, web):
     response = edit(web)
     assert response.status_code == 303
     assert response.headers["Location"] == "/meets/2?athlete=1&saved=2"
     assert fake.writes == []
 
 
-def test_after_saving_the_meet_confirms_the_edit(fake, web):
+def test_after_saving_the_panel_is_closed_and_the_save_said_and_lit(fake, web):
     edit(web, mark="13.10", place="2")
     row(fake, 2)["Value"] = 13.1  # what Grist computes
     html = web.get("/meets/2?athlete=1&saved=2").text
-    assert '<p class="added" role="status">Saved 100m: 13.10 s, 2nd.</p>' in html
-    assert 'class="added"' not in web.get("/meets/2?athlete=2&saved=2").text  # not B's
+    assert notice(html) == "Saved 100m: 13.10 s, 2nd."
+    assert lit(html) == ["2"]
+    assert "data-add-panel" not in html and bar(html)[2] == "false"
+
+
+def test_a_result_moved_to_another_meet_says_where_it_went(fake, web):
+    edit(web, meet="1")
+    html = web.get("/meets/2?athlete=1&saved=2").text
+    assert notice(html) == "Saved 100m: 13.20 s, 1st. Moved to Demo Meet 1."
+    assert lit(html) == [] and 'id="result-2"' not in html
+    assert 'id="result-2"' in web.get("/meets/1").text
+
+
+def test_a_saved_notice_needs_the_result(web):
+    assert notice(web.get("/meets/2?saved=99").text) is None
 
 
 @pytest.mark.parametrize(
@@ -157,11 +209,11 @@ def test_after_saving_the_meet_confirms_the_edit(fake, web):
         ),
     ],
 )
-def test_bad_input_is_shown_inline_and_nothing_is_sent(fake, web, changed, errors):
+def test_bad_input_is_shown_inline_in_the_panel_and_nothing_is_sent(fake, web, changed, errors):
     response = edit(web, **changed)
     assert response.status_code == 422
     assert field_errors(response.text) == errors
-    assert response.text.count("autofocus") == 1
+    assert "data-add-panel" in response.text and response.text.count("autofocus") == 1
     first = errors[0][0].removesuffix("-error")
     assert re.search(rf'id="{first}"[^>]*autofocus', response.text)
     for name, value in OPENED.items():  # the form still knows how it opened
@@ -189,45 +241,106 @@ def test_a_stored_mark_with_more_decimals_is_not_warned_about_again(fake, web):
     html = web.get("/results/2/edit").text
     assert '<input type="hidden" name="confirmed" value="13.205">' in html
     sent = {**OPENED, **SAME, "was_mark": "13.205", "mark": "13.205", "confirmed": "13.205"}
-    response = web.post("/results/2/edit", data={**sent, "place": "2"})
-    assert response.status_code == 303
+    assert web.post("/results/2/edit", data={**sent, "place": "2"}).status_code == 303
     assert row(fake, 2)["Place"] == 2
 
 
-def test_a_failed_save_keeps_the_form_and_says_so_readably(fake, web):
-    fake.fail_on = "PATCH " + TABLE
-    response = edit(web, mark="13.15", place="4")
+def test_minutes_are_read_as_for_adding_and_refused_for_a_distance(fake, web):
+    assert edit(web, mark="2.15.30", place="1").status_code == 303  # a time: 2:15.30
+    assert row(fake, 2)["Mark"] == "2:15.30"
+    calls = logged(fake)
+    discus = {
+        "was_athlete": "2",
+        "was_event": "15",
+        "was_meet": "2",
+        "was_mark": "23.10",
+        "was_place": "1",
+    }
+    sent = {"athlete": "2", "event": "15", "meet": "2", "mark": "2.15.30", "place": "1"}
+    response = web.post("/results/5/edit", data={**discus, **sent})
+    assert response.status_code == 422
+    assert field_errors(response.text) == [("mark-error", "A distance is metres, like 4.52.")]
+    assert calls[:1] == ["GET Events/records"]  # read only because the mark has minutes
+    assert web.post("/results/5/edit", data={**discus, **sent, "mark": "24.5"}).status_code == 303
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["PATCH " + TABLE + "/records", READS["Athletes"], READS["Events"], READS["Meets"]],
+)
+def test_any_failed_grist_call_keeps_the_form_as_typed(fake, web, line):
+    fail_once(fake, line)
+    response = edit(web, athlete="3", event="4", meet="1", mark="13.15", place="4")
     assert response.status_code == 502
-    assert (
-        '<p class="problem" role="alert">Grist reported a server error (HTTP 500). '
-        "Try again in a moment.</p>" in response.text
-    )
+    assert problem(response.text) == NOT_SAVED
     assert 'value="13.15"' in response.text and 'value="4"' in response.text
     assert 'name="was_mark" value="13.20"' in response.text
     assert "boom" not in response.text and KEY not in response.text
+    assert row(fake, 2)["Mark"] == "13.20"  # nothing changed
 
 
-def test_deleting_asks_first_and_works_without_scripting(web):
-    html = web.get("/results/2/edit").text
-    folded = re.search(r'<details class="delete">(.*?)</details>', html, re.DOTALL)[1]
-    assert '<summary class="button secondary">Delete result</summary>' in folded
-    assert "Delete this result? This cannot be undone." in folded
-    form = re.search(r"<form ([^>]*)>", folded)[1]
-    assert 'method="post" action="/results/2/delete"' in form
-    assert 'hx-replace-url="true"' in form and 'hx-disabled-elt="find button"' in form
-    assert '<input type="hidden" name="meet" value="2">' in folded
-    assert '<input type="hidden" name="athlete" value="1">' in folded
+def test_with_grist_out_of_reach_the_message_still_shows(fake, web):
+    fake.fail_on = READS["Meets"].split(" ", 1)[1]
+    response = edit(web, meet="1")
+    assert response.status_code == 502
+    assert NOT_SAVED in response.text and "Something went wrong" not in response.text
+    assert fake.writes == []
 
 
-def test_deleting_removes_the_row_and_opens_its_meet(fake, web):
-    calls = logged(fake)
-    response = web.post("/results/2/delete", data={"meet": "2", "athlete": "1"})
+def test_saving_a_result_deleted_elsewhere_says_so_and_closes(fake, web):
+    fake.rows["Results"] = [r for r in fake.rows["Results"] if r["id"] != 2]
+    response = edit(web, mark="13.1")
     assert response.status_code == 303
-    assert response.headers["Location"] == "/meets/2?athlete=1&deleted=1"
+    assert response.headers["Location"] == "/meets/2?gone=1"
+    assert notice(web.get("/meets/2?gone=1").text) == "This result no longer exists."
+
+
+def test_the_delete_button_asks_twice(fake, web):
+    html = web.get("/results/2/edit").text
+    form = re.search(r'<form class="delete-form" ([^>]*)>(.*?)</form>', html, re.DOTALL)
+    assert 'method="post" action="/results/2/delete"' in form[1]
+    assert 'hx-replace-url="true"' in form[1] and 'data-return="result-2"' in form[1]
+    for name, value in (("meet", "2"), ("athlete", "1"), ("label", "100m: 13.20 s")):
+        assert f'<input type="hidden" name="{name}" value="{value}">' in form[2]
+    # without scripting: a fold-out holds the question and the button
+    assert "Delete this result? This cannot be undone." in form[2]
+    assert '<summary class="button secondary">Delete result</summary>' in form[2]
+    # with scripting: one button, turned red by the first tap
+    assert (
+        'class="button secondary delete-tap" type="submit" data-delete-tap data-label="Delete"'
+        in form[2]
+    )
+    script = web.get("/static/app.js").text
+    assert 'button.textContent = "Delete this result?";' in script
+    assert "var ASK_FOR = 5000;" in script and "askTimer = setTimeout(unask, ASK_FOR);" in script
+    css = web.get("/static/app.css").text
+    assert ".delete-form.tap .delete-fold { display: none; }" in css
+    assert ".delete-tap.armed" in css
+
+
+def test_a_failed_save_keeps_the_panel_by_finding_the_form_that_was_sent(web):
+    script = web.get("/static/app.js").text
+    assert "(detail.requestConfig && detail.requestConfig.elt) || detail.elt;" in script
+
+
+def test_focus_goes_back_to_the_row_with_scripting(web):
+    script = web.get("/static/app.js").text
+    assert "returning = back ? back.dataset.return : null;" in script
+    assert "document.getElementById(returning)" in script
+    assert 'querySelector(".just-added, .editing")' in script
+
+
+def test_deleting_removes_the_row_and_says_what_was_deleted(fake, web):
+    calls = logged(fake)
+    sent = {"meet": "2", "athlete": "1", "label": "100m: 13.20 s"}
+    response = web.post("/results/2/delete", data=sent)
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/meets/2?athlete=1&deleted=100m:+13.20+s"
     assert calls == ["POST Results/data/delete"]
     assert [r["id"] for r in fake.rows["Results"]] == [1, 3, 4, 5, 6, 7, 8]
-    html = web.get("/meets/2?athlete=1&deleted=1").text
-    assert '<p class="added" role="status">Result deleted.</p>' in html
+    html = web.get(response.headers["Location"]).text
+    assert notice(html) == "Deleted 100m: 13.20 s."
+    assert "data-add-panel" not in html
 
 
 def test_a_delete_with_no_meet_opens_meets(fake, web):
@@ -236,21 +349,34 @@ def test_a_delete_with_no_meet_opens_meets(fake, web):
     assert all(r["id"] != 2 for r in fake.rows["Results"])
 
 
-def test_a_delete_sent_again_after_it_landed_still_opens_the_meet(fake, web):
-    web.post("/results/2/delete", data={"meet": "2", "athlete": "1"})
-    response = web.post("/results/2/delete", data={"meet": "2", "athlete": "1"})
+def test_what_a_delete_says_is_escaped_and_short(web):
+    html = web.get("/meets/2?deleted=" + "<b>x</b>" * 20).text
+    assert "<b>x" not in html and notice(html).count("&lt;b&gt;") == 8
+
+
+def test_deleting_a_result_already_gone_says_so_and_closes(fake, web):
+    sent = {"meet": "2", "athlete": "1", "label": "100m: 13.20 s"}
+    web.post("/results/2/delete", data=sent)
+    response = web.post("/results/2/delete", data=sent)
     assert response.status_code == 303
-    assert response.headers["Location"] == "/meets/2?athlete=1&deleted=1"
+    assert response.headers["Location"] == "/meets/2?athlete=1&gone=1"
 
 
-def test_a_failed_delete_says_so_and_keeps_the_result(fake, web):
-    fake.fail_on = "POST " + TABLE + "/data/delete"
+def test_a_failed_delete_keeps_the_panel_with_could_not_save(fake, web):
+    fail_once(fake, "POST " + TABLE + "/data/delete")
+    response = web.post("/results/2/delete", data={"meet": "2", "athlete": "1", "label": "x"})
+    assert response.status_code == 502
+    assert problem(response.text) == NOT_SAVED
+    assert '<h2 id="add-title">Edit result</h2>' in response.text
+    assert response.headers["HX-Replace-Url"] == "/results/2/edit"  # not the delete address
+    assert any(r["id"] == 2 for r in fake.rows["Results"])
+
+
+def test_a_delete_with_grist_out_of_reach_shows_the_message_alone(fake, web):
+    fake.fail_on = "/api/docs"
     response = web.post("/results/2/delete", data={"meet": "2", "athlete": "1"})
     assert response.status_code == 502
-    assert "Grist reported a server error (HTTP 500)." in response.text
-    assert "<h1>Edit result</h1>" in response.text
-    assert any(r["id"] == 2 for r in fake.rows["Results"])
-    assert response.headers["HX-Replace-Url"] == "/results/2/edit"
+    assert NOT_SAVED in response.text and "Something went wrong" not in response.text
 
 
 def test_the_delete_address_opens_the_edit_page(fake, web):
@@ -262,7 +388,7 @@ def test_the_delete_address_opens_the_edit_page(fake, web):
 
 @pytest.mark.parametrize("path", ["/results/2/edit", "/results/2/delete"])
 def test_edits_and_deletes_from_another_site_are_refused(fake, web, path):
-    data = {**OPENED, **SAME, "mark": "9.99", "meet": "2"}
+    data = {**OPENED, **SAME, "mark": "9.99"}
     response = web.post(path, data=data, headers={"Sec-Fetch-Site": "cross-site"})
     assert response.status_code == 403
     assert fake.writes == []
@@ -277,7 +403,7 @@ def test_the_forms_wait_longer_than_grist(web):
 
 def test_names_are_escaped(fake, web):
     fake.rows["Athletes"][0]["fields"]["Name"] = "<s>A</s>"
-    fake.rows["Meets"][1]["fields"]["Name"] = "<b>M</b>"
+    fake.rows["Meets"][0]["fields"]["Name"] = "<b>M</b>"
     html = web.get("/results/2/edit").text
     assert "<s>" not in html and "<b>" not in html
     assert "&lt;s&gt;A&lt;/s&gt;" in html and "&lt;b&gt;M&lt;/b&gt;" in html

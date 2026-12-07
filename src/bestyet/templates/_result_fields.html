@@ -1,22 +1,23 @@
 {# Fields that Add result and Edit result share. `focus` names the field to focus: the first one
-   with an error, or the mark after a warning. #}
+   with an error, the mark after a warning, or the event after a result was added. The mark's
+   hint follows the event: app.js changes it when another is chosen. #}
 
 {# The event picker: groups from result_form.event_groups. An event in Recent and in its category
-   is selected once. #}
-{% macro event_field(form, event_groups, focus) %}
+   is selected once. Each event carries its mark hint. #}
+{% macro event_field(form, event_groups, hints, hint, focus) %}
 <div class="field">
   <label for="event">Event</label>
-  <select id="event" name="event" required
+  <select id="event" name="event" required data-hints
     {%- if form.errors.event %} aria-invalid="true" aria-describedby="event-error"{% endif %}
     {%- if focus == "event" %} autofocus{% endif %}>
-    <option value=""{% if not form.event %} selected{% endif %} disabled>Choose an event</option>
+    <option value=""{% if not form.event %} selected{% endif %} disabled data-hint="{{ hint }}">Choose an event</option>
     {% set chosen = namespace(done=false) %}
     {% for label, group in event_groups %}
     <optgroup label="{{ label }}">
       {% for event in group %}
       {% set here = not chosen.done and form.event == event.id|string %}
       {% if here %}{% set chosen.done = true %}{% endif %}
-      <option value="{{ event.id }}"{% if here %} selected{% endif %}>{{ event.name }}</option>
+      <option value="{{ event.id }}" data-hint="{{ hints[event.id] }}"{% if here %} selected{% endif %}>{{ event.name }}</option>
       {% endfor %}
     </optgroup>
     {% endfor %}
@@ -26,8 +27,9 @@
 {% endmacro %}
 
 {# Mark and place side by side. `again` ends the warning: how to keep the mark. #}
-{% macro mark_and_place(form, focus, again) %}
+{% macro mark_and_place(form, hints, hint, focus, again) %}
 {% set errors = form.errors %}
+{% set shown = hints.get(form.event|int, hint) if form.event else hint %}
 <div class="field-row">
   <div class="field mark">
     <label for="mark">Mark</label>
@@ -36,7 +38,7 @@
       {%- elif form.warning %} aria-describedby="mark-warning mark-hint"
       {%- else %} aria-describedby="mark-hint"{% endif %}
       {%- if focus == "mark" %} autofocus{% endif %}>
-    <p class="hint" id="mark-hint">Like 13.45, or m:ss.ss</p>
+    <p class="hint" id="mark-hint">{{ shown }}</p>
     {% if errors.mark %}<p class="field-error" id="mark-error">{{ errors.mark }}</p>{% endif %}
     {% if form.warning %}<p class="field-error" id="mark-warning">{{ form.warning }} {{ again }}</p>{% endif %}
     {% if form.confirmed %}<input type="hidden" name="confirmed" value="{{ form.confirmed }}">{% endif %}

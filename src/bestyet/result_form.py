@@ -1,12 +1,13 @@
-"""The Add result and Edit result forms: the event picker, and checking what was sent.
+"""The Add result and Edit result forms on a meet: the event picker, and checking what was sent.
 
 Adding, the meet comes from the page and the athlete from the chips, so the form asks for the
 event, the mark and an optional place. Editing also asks for the athlete and the meet, and sends
 only what was changed. A mark is checked as `marks.parse_mark` says; one with more than two
 decimals is only saved once it is sent again unchanged after the warning.
 
-The picker groups events by category, in the Personal Bests order, after a "Recent" group: the
-athlete's last few events, most recently entered first.
+The mark's hint follows the chosen event (`hint`). The picker groups events by category, in the
+Personal Bests order, after a "Recent" group: the athlete's last few events, most recently
+entered first.
 """
 
 import re
@@ -22,7 +23,13 @@ RECENT_COUNT = 5
 NO_ATHLETE = "Choose an athlete."
 NO_EVENT = "Choose an event."
 NO_MEET = "Choose a meet."
+NOT_METRES = "A distance is metres, like 4.52."
 BAD_PLACE = "Enter a place as a whole number, like 3."
+HINT = "Like 13.45, or m:ss.ss"  # no event chosen, or one of no known kind
+HINT_SECONDS = "Seconds, like 13.45"
+HINT_TIME = "Seconds, or 2.15.30 for 2:15.30"
+HINT_METRES = "Metres, like 4.52"
+SPRINTS = "sprints"  # the category whose times are only seconds
 _PLACE = re.compile(r"[0-9]{1,4}")
 _ID = re.compile(r"[0-9]{1,9}")
 # Edit result's fields, with the Grist column each is stored in
@@ -33,6 +40,18 @@ def _row_id(text: str, rows: Iterable[Athlete | Event | Meet]) -> int | None:
     """The row id sent, if it is one of `rows`."""
     row_id = int(text) if _ID.fullmatch(text) else None
     return row_id if any(r.id == row_id for r in rows) else None
+
+
+def _once(load: Callable[[], Iterable]) -> Callable[[], list]:
+    """`load`, called at most once."""
+    kept: list[list] = []
+
+    def get() -> list:
+        if not kept:
+            kept.append(list(load()))
+        return kept[0]
+
+    return get
 
 
 @dataclass(frozen=True)
@@ -75,16 +94,19 @@ class ResultForm:
             "event": str(result.event_id or ""),
             "meet": str(result.meet_id or ""),
             "mark": result.mark or "",
-            "place": str(result.place or ""),
+            "place": str(result.place if result.place and result.place > 0 else ""),
         }
         mark = marks.parse_mark(fields["mark"])
         confirmed = mark.normalised if mark.ok and mark.warning else ""
         return cls(**fields, confirmed=confirmed, was=dict(fields))
 
-    def _mark_and_place(self) -> tuple[marks.MarkResult, int | None]:
+    def _mark_and_place(self, event: Event | None) -> tuple[marks.MarkResult, int | None]:
         mark = marks.parse_mark(self.mark)
         if not mark.ok:
             self.errors["mark"] = mark.error
+        elif event and event.kind == "Distance" and ":" in mark.normalised:
+            # minutes and seconds (typed with a colon or dots) would be stored as a time
+            self.errors["mark"] = NOT_METRES
         place = None
         if self.place:
             place = int(self.place) if _PLACE.fullmatch(self.place) else 0
@@ -102,10 +124,12 @@ class ResultForm:
 
     def check(self, events: Iterable[Event]) -> Entry | None:
         """What to store, or None with `errors` (or `warning`) set."""
+        events = list(events)
         event_id = _row_id(self.event, events)
         if event_id is None:
             self.errors["event"] = NO_EVENT
-        mark, place = self._mark_and_place()
+        event = next((e for e in events if e.id == event_id), None)
+        mark, place = self._mark_and_place(event)
         if self.errors or not self._confirm(mark):
             return None
         return Entry(event_id, mark.normalised, place)
@@ -119,7 +143,9 @@ class ResultForm:
         """Editing: the Grist columns to change, with their raw values, or None with `errors` (or
         `warning`) set. A field left as the form opened is not sent, so Grist's trigger formulas
         do not run again (the same athlete sent again would recompute Grade and Division). Only a
-        changed athlete, event or meet is looked for in Grist, through the loader given for it."""
+        changed athlete, event or meet is looked for in Grist, through the loader given for it;
+        the events are also read when a changed mark has minutes, to refuse it for a distance."""
+        events = _once(events)
         changed = {key: getattr(self, key) != self.was.get(key) for key in EDITED}
         for key, rows, message in (
             ("athlete", athletes, NO_ATHLETE),
@@ -129,7 +155,12 @@ class ResultForm:
             text = getattr(self, key)
             if not _ID.fullmatch(text) or changed[key] and _row_id(text, rows()) is None:
                 self.errors[key] = message
-        mark, place = self._mark_and_place()
+        event = None
+        if "event" not in self.errors and _ID.fullmatch(self.event):
+            mark = marks.parse_mark(self.mark)
+            if changed["event"] or changed["mark"] and mark.ok and ":" in mark.normalised:
+                event = next((e for e in events() if e.id == int(self.event)), None)
+        mark, place = self._mark_and_place(event)
         if self.errors or not self._confirm(mark):
             return None
         values = {
@@ -140,6 +171,17 @@ class ResultForm:
             "place": place,
         }
         return {column: values[key] for key, column in EDITED.items() if changed[key]}
+
+
+def hint(event: Event | None) -> str:
+    """The mark's hint for an event: by its Kind, and for a time, whether it is a sprint."""
+    if event is None:
+        return HINT
+    if event.kind == "Distance":
+        return HINT_METRES
+    if event.kind == "Time":
+        return HINT_SECONDS if (event.category or "").casefold() == SPRINTS else HINT_TIME
+    return HINT
 
 
 def event_groups(

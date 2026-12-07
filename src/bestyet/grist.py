@@ -10,7 +10,8 @@ import httpx
 
 from bestyet.config import Secret
 
-DEFAULT_TIMEOUT = 15.0
+DEFAULT_TIMEOUT = 15.0  # per call: the init script and the startup check
+REQUEST_TIMEOUT = 5.0  # per call while the app serves a page (10 s) or a form (20 s)
 
 
 def _q(value: object) -> str:

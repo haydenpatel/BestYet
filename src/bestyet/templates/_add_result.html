@@ -1,32 +1,45 @@
-{# Add result, at the top of a meet. The meet is the page's; the athlete is chosen with the chips,
-   so it is in the address and kept after saving. A plain form, so it works without scripting;
-   htmx sends it like the meet form (meet_form.html). After saving the meet opens again for the
-   same athlete, saying what was added. An edited result is confirmed here too, and a delete. #}
+{# Add result: a bar over the tabs, and the panel it opens above it, over the results. The meet
+   is the page's; the athlete is chosen with the chips, so it is in the address and kept after
+   saving. Open and closed are pages of their own (the bar and × are links), so it all works
+   without scripting; htmx swaps them in place, with no new history entry and no scrolling, and
+   app.js slides the panel in, moves the focus and closes it on Escape. The form is sent like the
+   meet form (meet_form.html); after saving, the panel opens again for the same athlete, saying
+   what was added, ready for the next result. A result opened to edit has its own panel in the
+   same place (_edit_panel.html). #}
 {% from "_result_fields.html" import event_field, mark_and_place, focus_on %}
-<section class="add-result" aria-labelledby="add-result">
-  <h2 class="category" id="add-result">Add result</h2>
-  {% if not everyone %}
-  <p class="note">No athletes yet. Add them in Grist.</p>
-  {% else %}
-  {{ athlete_chips(everyone, selected, "meet_detail", {"meet_id": meet.id}) }}
-  {% if problem %}<p class="problem" role="alert">{{ problem }}</p>{% endif %}
-  {% if deleted %}<p class="added" role="status">Result deleted.</p>{% endif %}
-  {% if selected %}
-  {% if done %}
-  {% set verb, r = done %}
-  <p class="added" role="status">{{ verb }} {{ r.event }}: {{ r.value|mark(kinds.get(r.event_id)) if r.value is not none else r.mark }}{% if r.place %}, {{ r.place|place }}{% endif %}.</p>
-  {% endif %}
-  {% set focus = focus_on(form, ["event", "mark", "place"]) %}
-  <form class="form" method="post" action="{{ url_for('add_result', meet_id=meet.id, athlete=selected.id) }}"
-        hx-replace-url="true" hx-disabled-elt="find button" hx-request='{"timeout": 20000}'>
-    {{ event_field(form, event_groups, focus) }}
-    {{ mark_and_place(form, focus, "Add it again to keep it.") }}
-    <div class="actions">
-      <button class="button" type="submit">Add result</button>
+<div class="dock" hx-swap="outerHTML show:none">
+  {% if adding %}
+  <section class="panel" id="add-panel" aria-labelledby="add-title" data-add-panel>
+    <div class="panel-head">
+      <h2 id="add-title">Add result</h2>
+      <a class="close" href="{{ url_for('meet_detail', meet_id=meet.id, athlete=wanted) }}" hx-replace-url="true" data-add-toggle aria-label="Close Add result">×</a>
     </div>
-  </form>
-  {% elif not problem %}
-  <p class="note">Choose an athlete.</p>
+    {% if not everyone %}
+    <p class="note">No athletes yet. Add them in Grist.</p>
+    {% else %}
+    {{ athlete_chips(everyone, selected, "meet_add", {"meet_id": meet.id}) }}
+    {# A save that failed: from the server, or put here by app.js with the page kept as it is. #}
+    <p class="problem" role="alert" data-save-failed="{{ not_saved }}"{% if not problem %} hidden{% endif %}>{{ problem or "" }}</p>
+    {% if selected %}
+    {% if added %}
+    <p class="added" role="status" data-announce>Added {{ added.event }}: {{ added.value|mark(kinds.get(added.event_id)) if added.value is not none else added.mark }}{% if added.place and added.place > 0 %}, {{ added.place|place }}{% endif %}.</p>
+    {% endif %}
+    {% set focus = focus_on(form, ["event", "mark", "place"]) or ("event" if added else "") %}
+    <form class="form" method="post" action="{{ url_for('add_result', meet_id=meet.id, athlete=selected.id) }}"
+          hx-replace-url="true" hx-disabled-elt="find button" hx-request='{"timeout": 20000}'>
+      {{ event_field(form, event_groups, hints, hint, focus) }}
+      {{ mark_and_place(form, hints, hint, focus, "Add it again to keep it.") }}
+      <div class="actions">
+        <button class="button" type="submit">Add result</button>
+      </div>
+    </form>
+    {% elif not problem %}
+    <p class="note">Choose an athlete.</p>
+    {% endif %}
+    {% endif %}
+  </section>
+  {% elif editing is not none and not gone %}
+  {% include "_edit_panel.html" %}
   {% endif %}
-  {% endif %}
-</section>
+  <a class="add-bar" id="add-bar" href="{{ url_for('meet_add' if not adding else 'meet_detail', meet_id=meet.id, athlete=wanted) }}" hx-replace-url="true" data-add-toggle aria-expanded="{{ 'true' if adding else 'false' }}"><span class="add-sign" aria-hidden="true">+</span>Add result</a>
+</div>
