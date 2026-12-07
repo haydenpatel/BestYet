@@ -182,7 +182,10 @@ def test_a_changed_key_end_setting_updates_the_label_formula(capsys):
 def test_a_new_document_gets_the_label_formula_of_the_setting():
     fake = FakeGrist()
     assert run(fake, env={**ENV, "BESTYET_LABEL_KEY_END": "2150-01-01"}) == 0
-    assert "DATE(2150, 1, 1)" in fake.tables["Meets"]["Label"]["formula"]
+    assert (
+        f"{date(2150, 1, 1).toordinal()} - $Date.toordinal()"
+        in fake.tables["Meets"]["Label"]["formula"]
+    )
 
 
 def test_choices_and_the_default_division_label(fresh):

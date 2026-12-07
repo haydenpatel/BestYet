@@ -94,7 +94,7 @@ Grist keeps a summary table only while a view section uses it. The contract ther
 ### Ref columns show names
 `Results.Athlete`, `Results.Event` and `Implements.Event` show the target's `Name`, not the row id (Grist `visibleCol`), and so do the summary table's Athlete, Event and `BestMeet` columns. `Results.Meet` shows `Meets.Label`, so meets with the same name can be told apart.
 
-On a document without `Meets.Label`, or whose `Results.Meet` shows another column, the startup log and `--check` list the suggestion "Grist's meet picker can't tell same-named meets apart", and the Meets screen shows "Tip: to tell same-named meets apart in Grist, run bestyet-init." The app still starts.
+On a document without `Meets.Label`, or whose `Results.Meet` shows another column, the startup log and `--check` list the suggestion "Grist's meet picker can't tell same-named meets apart", and the Meets screen shows "Tip: to tell same-named meets apart in Grist, run bestyet-init." The app still starts. The tip stays until the app is restarted after `bestyet-init`.
 
 ### Reference formulas (to recreate the schema in a fresh document)
 
@@ -131,11 +131,11 @@ return all(not r.Date or r.Date >= $Date for r in tied)
 
 `Meets.ResultCount` (regular formula, Int): `len(Results.lookupRecords(Meet=$id))`
 
-`Meets.Label` (regular formula, Text, display-only; `DATE(2099, 12, 31)` is the `BESTYET_LABEL_KEY_END` setting, so the check and the init script use the formula built from the setting, and a changed setting is a differing formula):
+`Meets.Label` (regular formula, Text, display-only; the number in the key line is the `BESTYET_LABEL_KEY_END` setting as a day count, so the check and the init script use the formula built from the setting, and a changed setting is a differing formula):
 ```python
-if not $Date:
+if not hasattr($Date, "toordinal"):  # empty, or text in a Date cell
   return "[ZZZ] %s" % $Name
-n = min(max((DATE(2099, 12, 31) - $Date).days, 0), 36 ** 3 - 2)
+n = min(max(766644 - $Date.toordinal(), 0), 36 ** 3 - 2)  # days to 2099-12-31
 key = ""
 for _ in range(3):
   n, d = divmod(n, 36)

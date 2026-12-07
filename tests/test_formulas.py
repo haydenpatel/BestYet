@@ -8,6 +8,8 @@ import re
 from datetime import date, timedelta
 from types import SimpleNamespace as NS
 
+import pytest
+
 from bestyet import schema
 
 
@@ -79,11 +81,11 @@ def test_best_meet_keeps_a_best_result_in_an_undated_meet():
 
 
 TODAY = date(2026, 12, 6)  # invented "today"
-GRIST = {"DATE": date, "TODAY": lambda: TODAY}  # Grist's DATE() and TODAY()
+GRIST = {"TODAY": lambda: TODAY}  # Grist's TODAY() returns a date
 
 
 def label(day, name="Club night", end=schema.DEFAULT_LABEL_KEY_END):
-    """The Label of a meet on `day` (None: undated), keyed back from `end`."""
+    """The Label of a meet on `day` (None: undated, or any other cell value), keyed from `end`."""
     return run(schema.label_formula(end), GRIST, Name=name, Date=day)
 
 
@@ -109,7 +111,9 @@ def test_meet_label_key_counts_back_from_the_end_date():
     assert label(end, end=end).startswith("[000] ")
     assert label(end - timedelta(days=1), end=end).startswith("[001] ")
     assert label(end - timedelta(days=36), end=end).startswith("[010] ")
-    assert "DATE(2030, 1, 1)" in schema.label_formula(end)
+    assert f"{end.toordinal()} - $Date.toordinal()" in schema.label_formula(end)
+    assert "days to 2030-01-01" in schema.label_formula(end)
+    assert "{" not in schema.label_formula(end)
 
 
 def test_meet_label_key_outside_its_range_stays_three_characters():
@@ -122,3 +126,8 @@ def test_meet_label_key_outside_its_range_stays_three_characters():
 
 def test_meet_label_without_a_date_sorts_last():
     assert label(None) == "[ZZZ] Club night"
+
+
+@pytest.mark.parametrize("cell", ["", "soon", "2026-11-19", 20261119, 1.5])
+def test_meet_label_treats_a_non_date_cell_as_undated(cell):
+    assert label(cell) == "[ZZZ] Club night"

@@ -90,10 +90,12 @@ RESULT_COUNT_FORMULA = "len(Results.lookupRecords(Meet=$id))"
 # (about 127 years) back from the end date: an older meet gets "ZZY", a meet after the end date
 # "000"; an undated meet gets "ZZZ" and goes last. The year shows when it is not this year.
 DEFAULT_LABEL_KEY_END = date(2099, 12, 31)
+# Plain integers (date ordinals) keep the arithmetic safe for any Date cell value; a text value
+# in a Date cell counts as undated. `{end}` and `{ordinal}` are filled in by `label_formula`.
 _LABEL_FORMULA = """\
-if not $Date:
+if not hasattr($Date, "toordinal"):  # empty, or text in a Date cell
   return "[ZZZ] %s" % $Name
-n = min(max((END - $Date).days, 0), 36 ** 3 - 2)
+n = min(max({ordinal} - $Date.toordinal(), 0), 36 ** 3 - 2)  # days to {end}
 key = ""
 for _ in range(3):
   n, d = divmod(n, 36)
@@ -106,7 +108,9 @@ return "[%s] %s · %s" % (key, $Name, day)"""
 
 def label_formula(end: date = DEFAULT_LABEL_KEY_END) -> str:
     """The Meets.Label formula with its key counted back from `end`."""
-    return _LABEL_FORMULA.replace("END", f"DATE({end.year}, {end.month}, {end.day})", 1)
+    return _LABEL_FORMULA.replace("{ordinal}", str(end.toordinal())).replace(
+        "{end}", end.isoformat()
+    )
 
 
 LABEL_FORMULA = label_formula()
