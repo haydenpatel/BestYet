@@ -90,12 +90,15 @@ RESULT_COUNT_FORMULA = "len(Results.lookupRecords(Meet=$id))"
 # (about 127 years) back from the end date: an older meet gets "ZZY", a meet after the end date
 # "000"; an undated meet gets "ZZZ" and goes last. The year shows when it is not this year.
 DEFAULT_LABEL_KEY_END = date(2099, 12, 31)
-# Plain integers (date ordinals) keep the arithmetic safe for any Date cell value; a text value
-# in a Date cell counts as undated. `{end}` and `{ordinal}` are filled in by `label_formula`.
+# The days are counted with date ordinals (plain integers). A text value in a Date cell counts as
+# undated: Grist raises InvalidTypedValue (a ValueError) when a formula reads it, and an empty
+# cell has no toordinal. `{end}` and `{ordinal}` are filled in by `label_formula`.
 _LABEL_FORMULA = """\
-if not hasattr($Date, "toordinal"):  # empty, or text in a Date cell
+try:
+  days = {ordinal} - $Date.toordinal()  # days to {end}
+except (AttributeError, ValueError):  # empty, or text in the Date cell
   return "[ZZZ] %s" % $Name
-n = min(max({ordinal} - $Date.toordinal(), 0), 36 ** 3 - 2)  # days to {end}
+n = min(max(days, 0), 36 ** 3 - 2)
 key = ""
 for _ in range(3):
   n, d = divmod(n, 36)

@@ -59,7 +59,7 @@ Table and column ids are case sensitive. At startup, read the schema from `GET /
 - `Date` (Date)
 - `Location` (Text)
 - `ResultCount` (Int, formula, read only): the number of results in the meet.
-- `Label` (Text, formula, display-only): a sort key, the name and the date, for example "[KLT] Club night · 19 Nov" (the year shows when it is not this year, by Grist's `TODAY()`). The key is the number of days from the meet's date to an end date (setting `BESTYET_LABEL_KEY_END`, default 2099-12-31), as 3 base-36 characters (0-9, then A-Z), so Grist's A-Z sorted meet picker lists the newest first. It covers about 127 years (46,654 days) back from the end date: an older meet gets `ZZY`, a meet after the end date `000`. An undated meet is `[ZZZ] Name` and goes last. Grist's meet picker shows it. The app never reads it.
+- `Label` (Text, formula, display-only): a sort key, the name and the date, for example "[KLT] Club night · 19 Nov" (the year shows when it is not this year, by Grist's `TODAY()`). The key is the number of days from the meet's date to an end date (setting `BESTYET_LABEL_KEY_END`, default 2099-12-31), as 3 base-36 characters (0-9, then A-Z), so Grist's A-Z sorted meet picker lists the newest first. It covers about 127 years (46,654 days) back from the end date: an older meet gets `ZZY`, a meet after the end date `000`. An undated meet (or one with text in `Date`) is `[ZZZ] Name` and goes last. Grist's meet picker shows it. The app never reads it.
 
 ### Implements (lookup table)
 - `Event` (Ref to Events), `Grade` (Choice), `Division` (Choice), `Weight` (Text, for example "500g", "1.500kg").
@@ -133,9 +133,11 @@ return all(not r.Date or r.Date >= $Date for r in tied)
 
 `Meets.Label` (regular formula, Text, display-only; the number in the key line is the `BESTYET_LABEL_KEY_END` setting as a day count, so the check and the init script use the formula built from the setting, and a changed setting is a differing formula):
 ```python
-if not hasattr($Date, "toordinal"):  # empty, or text in a Date cell
+try:
+  days = 766644 - $Date.toordinal()  # days to 2099-12-31
+except (AttributeError, ValueError):  # empty, or text in the Date cell
   return "[ZZZ] %s" % $Name
-n = min(max(766644 - $Date.toordinal(), 0), 36 ** 3 - 2)  # days to 2099-12-31
+n = min(max(days, 0), 36 ** 3 - 2)
 key = ""
 for _ in range(3):
   n, d = divmod(n, 36)

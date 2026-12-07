@@ -25,11 +25,30 @@ def result(date, value=10.0, meet=None, athlete=1, event=1, implement=""):
     return NS(Date=date, Value=value, Meet=meet, Athlete=athlete, Event=event, Implement=implement)
 
 
+class InvalidTypedValue(ValueError):
+    """What Grist raises when a formula reads a typed cell that holds something else."""
+
+
+class Text(str):
+    """Text typed into a cell of another type (a Date cell, say)."""
+
+
+class Record:
+    def __init__(self, cells):
+        self._cells = cells
+
+    def __getattr__(self, name):
+        value = self._cells[name]
+        if isinstance(value, Text):
+            raise InvalidTypedValue(value)
+        return value
+
+
 def run(formula, env=None, **names):
-    """Evaluate a formula body with `$x` bound to names[x]."""
-    body = re.sub(r"\$(\w+)", r"S_\1", formula)
+    """Evaluate a formula body with `$x` read from a record holding names[x]."""
+    body = re.sub(r"\$(\w+)", r"record.\1", formula)
     code = "def f():\n" + "".join(f"  {line}\n" for line in body.splitlines())
-    scope = {**(env or {}), **{"S_" + k: v for k, v in names.items()}}
+    scope = {**(env or {}), "record": Record(names)}
     exec(code, scope)  # noqa: S102 (our own formulas)
     return scope["f"]()
 
@@ -85,7 +104,7 @@ GRIST = {"TODAY": lambda: TODAY}  # Grist's TODAY() returns a date
 
 
 def label(day, name="Club night", end=schema.DEFAULT_LABEL_KEY_END):
-    """The Label of a meet on `day` (None: undated, or any other cell value), keyed from `end`."""
+    """The Label of a meet on `day` (None: undated; Text: typed into the cell), keyed from `end`."""
     return run(schema.label_formula(end), GRIST, Name=name, Date=day)
 
 
@@ -128,6 +147,6 @@ def test_meet_label_without_a_date_sorts_last():
     assert label(None) == "[ZZZ] Club night"
 
 
-@pytest.mark.parametrize("cell", ["", "soon", "2026-11-19", 20261119, 1.5])
-def test_meet_label_treats_a_non_date_cell_as_undated(cell):
-    assert label(cell) == "[ZZZ] Club night"
+@pytest.mark.parametrize("typed", ["soon", "2026-13-45"])
+def test_meet_label_treats_text_in_the_date_cell_as_undated(typed):
+    assert label(Text(typed)) == "[ZZZ] Club night"
