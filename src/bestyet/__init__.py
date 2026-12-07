@@ -193,8 +193,9 @@ def create_app(
         view.update(
             everyone=athletes,
             selected=selected,
-            event_groups=selected
-            and result_form.event_groups(events, data.categories(), results, selected.id),
+            event_groups=result_form.event_groups(
+                events, data.categories(), results, selected and selected.id
+            ),
             hints={e.id: result_form.hint(e) for e in events},
             kinds={e.id: e.kind for e in events},
             added=selected

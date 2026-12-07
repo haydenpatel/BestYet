@@ -225,8 +225,8 @@
 
   // Set while the Add result bar or its × is being followed: once the page is in, the panel slides
   // up and its event picker has the focus, or, closed, the bar has it. With nobody chosen yet the
-  // switcher then chooses the remembered athlete, which is part of the same opening: it stays set
-  // until the picker is there.
+  // athletes have the focus, and choosing one (the switcher does, for a remembered athlete) is part
+  // of the same opening: it stays set until the picker has the focus.
   var toggling = false;
   var sliding = false; // the panel has yet to slide up
 
@@ -333,6 +333,31 @@
   document.addEventListener("htmx:pushedIntoHistory", notePending);
   document.addEventListener("htmx:replacedInHistory", notePending);
 
+  // Choosing an athlete in the panel loads it again for them: what is typed goes across. Taken as
+  // the new page arrives, so nothing typed while it was on the way is lost.
+  var TYPED = ["event", "mark", "place"];
+  var typed;
+  document.addEventListener("htmx:beforeSwap", function (event) {
+    var elt = event.detail.requestConfig.elt;
+    var panel = elt.matches(".chip") && elt.closest("[data-add-panel]");
+    typed = panel
+      ? TYPED.map(function (id) {
+          var field = panel.querySelector("#" + id);
+          return field ? field.value : "";
+        })
+      : null;
+  });
+  document.addEventListener("htmx:afterSettle", function () {
+    if (!typed) return;
+    TYPED.forEach(function (id, i) {
+      var field = document.getElementById(id);
+      if (!field || !typed[i]) return;
+      field.value = typed[i];
+      field.dispatchEvent(new Event("change", { bubbles: true })); // the mark's hint follows
+    });
+    typed = null;
+  });
+
   // Add result. A page with the panel open (from the bar, or after saving) moves the focus and
   // shows the result just added in the room above the panel.
   document.addEventListener("htmx:afterSettle", function () {
@@ -342,9 +367,10 @@
         if (sliding) panel.classList.add("opening");
         sliding = false;
         // The event picker, else (nobody chosen) the athletes, else the ×.
-        var first = ["#event", ".switcher.collapsed select", ".chips a", ".close"]
+        var nobody = panel.querySelector(".chips") && !panel.querySelector('.chips [aria-current="true"]');
+        var first = [nobody ? null : "#event", ".switcher.collapsed select", ".chips a", ".close"]
           .map(function (selector) {
-            return panel.querySelector(selector);
+            return selector && panel.querySelector(selector);
           })
           .filter(Boolean)[0];
         first.focus();

@@ -39,19 +39,18 @@ def field_errors(html):
 
 
 def bar(html):
-    return re.search(
-        r'<a class="add-bar" id="add-bar" href="([^"]*)"[^>]*aria-expanded="(\w+)"', html
-    )
+    found = re.search(r'<a class="add-bar" id="add-bar" href="([^"]*)"', html)
+    return found and found[1]
 
 
 def test_a_meet_has_a_bar_that_opens_the_panel_as_a_page_of_its_own(fake, web):
     html = web.get("/meets/2").text
-    assert bar(html).groups() == ("/meets/2/add", "false")
+    assert bar(html) == "/meets/2/add"
     assert "data-add-panel" not in html and "<form" not in html
     assert 'hx-replace-url="true" data-add-toggle' in html
-    assert bar(web.get("/meets/2?athlete=3").text)[1] == "/meets/2/add?athlete=3"
+    assert bar(web.get("/meets/2?athlete=3").text) == "/meets/2/add?athlete=3"
     html = web.get("/meets/2/add?athlete=3").text
-    assert bar(html).groups() == ("/meets/2?athlete=3", "true")
+    assert bar(html) is None  # "Add result" is said once: the panel takes the bar's place
     assert "<title>Add result - Demo Meet 2 - BestYet</title>" in html
     assert '<section class="panel" id="add-panel" aria-labelledby="add-title"' in html
     assert '<h2 id="add-title">Add result</h2>' in html
@@ -64,12 +63,14 @@ def test_a_meet_has_a_bar_that_opens_the_panel_as_a_page_of_its_own(fake, web):
     assert fake.writes == []
 
 
-def test_the_panel_offers_athletes_and_no_form_until_one_is_chosen(fake, web):
+def test_with_no_athlete_chosen_the_whole_form_shows(fake, web):
     html = web.get("/meets/2/add").text
     chips = re.findall(r'<a class="chip" id="athlete-\d+" href="([^"]*)"', html)
     assert chips == ["/meets/2/add?athlete=1", "/meets/2/add?athlete=2", "/meets/2/add?athlete=3"]
-    assert "Choose an athlete." in html
-    assert "<form" not in html
+    assert "Choose an athlete." not in html
+    assert 'method="post" action="/meets/2/add"' in html
+    assert re.findall(r'<(?:input|select) [^>]*name="(\w+)"', html) == ["event", "mark", "place"]
+    assert next(label for label, _ in groups(html)[0]) == "Sprints"  # no Recent
     assert fake.writes == []
 
 
@@ -85,7 +86,7 @@ def test_the_form_for_a_chosen_athlete_asks_no_meet(web):
     assert re.search(r'<input id="mark" name="mark" value="" required inputmode="decimal"', html)
     assert '<p class="hint" id="mark-hint">Like 13.45, or m:ss.ss</p>' in html
     assert 'inputmode="numeric"' in html and "Place <span" in html
-    assert ">Add result</button>" in html
+    assert ">Save</button>" in html
     assert 'href="/meets" class="current" hx-replace-url="true" data-up>Meets</a>' in html
 
 
@@ -100,7 +101,7 @@ def test_events_are_grouped_by_category_after_the_athletes_recent_ones(web):
         "Jumps",
         "Throws",
     ]
-    assert found[1] == ("Sprints", ["60m", "80m", "100m", "200m", "400m"])
+    assert found[1] == ("Sprints", ["60m", "80m", "200m", "400m"])  # 100m is under Recent
     assert selected == ["Choose an event"]
 
 
@@ -126,9 +127,12 @@ def test_recent_is_the_last_five_distinct_events_and_blank_categories_are_other(
     found = result_form.event_groups(events, ["Sprints"], results, 1)
     assert [(label, [e.id for e in group]) for label, group in found] == [
         ("Recent", [7, 6, 5, 4, 2]),
-        ("Sprints", [1, 2, 3, 4, 5, 6, 7]),
+        ("Sprints", [1, 3]),
         ("Other", [8]),
     ]
+    # a category with every event under Recent is left out
+    found = result_form.event_groups(events[6:], ["Sprints"], results, 1)
+    assert [label for label, _ in found] == ["Recent", "Other"]
 
 
 def test_adding_sends_raw_inputs_with_athlete_event_and_meet_together(fake, web):
@@ -225,9 +229,9 @@ def test_bad_input_is_shown_inline_and_nothing_is_sent(fake, web, sent, errors):
     assert fake.writes == []
 
 
-def test_the_chosen_event_is_kept_once(web):
+def test_the_chosen_event_is_kept(web):
     html = web.post("/meets/2/add?athlete=1", data={"event": "3", "mark": "x"}).text
-    assert groups(html)[1] == ["100m"]  # in Recent, not again under Sprints
+    assert groups(html)[1] == ["100m"]
 
 
 def test_more_than_two_decimals_warns_then_saves_when_sent_again(fake, web):
@@ -237,7 +241,7 @@ def test_more_than_two_decimals_warns_then_saves_when_sent_again(fake, web):
     assert field_errors(response.text) == [
         (
             "mark-warning",
-            "More than two decimals; check the mark is correct. Add it again to keep it.",
+            "More than two decimals; check the mark is correct. Save again to keep it.",
         )
     ]
     assert '<input type="hidden" name="confirmed" value="13.456">' in response.text
@@ -264,6 +268,7 @@ def test_without_an_athlete_nothing_is_sent(fake, web, query):
     assert response.status_code == 422
     assert problem(response.text) == "Choose an athlete."
     assert response.text.count("Choose an athlete.") == 1
+    assert 'value="13.1"' in response.text and groups(response.text)[1] == ["100m"]
     assert fake.writes == []
 
 
@@ -427,5 +432,7 @@ def test_focus_and_old_messages_are_handled_with_scripting(web):
     assert 'toggling = first.id !== "event";' in script
     # the last result is not said again, nor kept beside a failure
     assert 'querySelectorAll("[data-announce]")' in script
+    # what is typed goes across a chosen athlete
+    assert 'var TYPED = ["event", "mark", "place"];' in script
     # Escape in a dropdown leaves the panel open
     assert 'if (event.target.tagName === "SELECT") return;' in script

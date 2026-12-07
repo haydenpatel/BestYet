@@ -4,8 +4,10 @@ The meet comes from the page and the athlete from the chips, so the form asks fo
 mark and an optional place. A mark is checked as `marks.parse_mark` says; one with more than two
 decimals is only saved once it is sent again unchanged after the warning.
 
-The mark's hint follows the chosen event (`hint`). The picker groups events by category, in the Personal Bests order, after a "Recent" group: the
-athlete's last few events, most recently entered first.
+The mark's hint follows the chosen event (`hint`). The picker groups events by category, in the
+Personal Bests order, after a "Recent" group: the athlete's last few events, most recently entered
+first. An event is listed once, so those are left out of their category, and an emptied category is
+left out.
 """
 
 import re
@@ -95,20 +97,23 @@ def event_groups(
     events: Iterable[Event],
     choices: Sequence[str],
     results: Iterable[Result],
-    athlete_id: int,
+    athlete_id: int | None,
 ) -> list[tuple[str, list[Event]]]:
-    """(group label, events) for the picker: Recent, then each category, in display order."""
+    """(group label, events) for the picker: Recent (none with no athlete), then each category,
+    in display order."""
     events = list(events)
     by_id = {e.id: e for e in events}
     recent: list[Event] = []
     for r in sorted(results, key=lambda r: r.id, reverse=True):
-        event = r.athlete_id == athlete_id and by_id.get(r.event_id)
+        event = athlete_id and r.athlete_id == athlete_id and by_id.get(r.event_id)
         if event and event not in recent:
             recent.append(event)
             if len(recent) == RECENT_COUNT:
                 break
     groups: dict[str, list[Event]] = {}
     for e in sorted(events, key=lambda e: event_order(e.name, e.id)):
+        if e in recent:
+            continue
         groups.setdefault(e.category or OTHER, []).append(e)
     ordered = [(name, groups[name]) for name in sorted(groups, key=category_order(choices))]
     return [(RECENT, recent)] + ordered if recent else ordered
