@@ -378,9 +378,9 @@ def create_app(
     @app.post("/results/<int:result_id>/delete")
     def delete_result(result_id: int):
         """Delete a result, then close the panel on its meet, saying what was deleted. Nothing is
-        read first. If Grist could not delete it, the result may be gone already (deleted
-        elsewhere, or this sent again after a lost reply): that is said, else the panel shows
-        again with "Could not save…"."""
+        read first: Grist takes the delete of a row that is already gone, so one deleted
+        elsewhere, or sent twice, is said as deleted too. If Grist could not be asked, the panel
+        shows again with "Could not save…"."""
         data = current_data()
         meet_id = request.form.get("meet", type=int)
         athlete_id = request.form.get("athlete", type=int)
@@ -388,11 +388,6 @@ def create_app(
             data.delete_result(result_id)
         except GristError as e:
             app.logger.warning("Grist request failed (status %s, %s)", e.status, e.cause or "http")
-            try:
-                if all(r.id != result_id for r in data.results()):
-                    return after_result(meet_id, athlete_id, gone=1)
-            except GristError:
-                pass
             page = panel_again(meet_id, result_id, None, 502, errors.NOT_SAVED)
             if isinstance(page, tuple):  # shown again: at the address of the page, which loads
                 page += ({"HX-Replace-Url": url_for("edit_result", result_id=result_id)},)

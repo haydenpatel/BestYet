@@ -352,12 +352,13 @@ def test_what_a_delete_says_is_escaped_and_short(web):
     assert "<b>x" not in html and notice(html).count("&lt;b&gt;") == 8
 
 
-def test_deleting_a_result_already_gone_says_so_and_closes(fake, web):
+def test_deleting_a_result_already_gone_is_said_as_deleted(fake, web):
     sent = {"meet": "2", "athlete": "1", "label": "100m: 13.20 s"}
     web.post("/results/2/delete", data=sent)
-    response = web.post("/results/2/delete", data=sent)
+    response = web.post("/results/2/delete", data=sent)  # as Grist takes it: no error
     assert response.status_code == 303
-    assert response.headers["Location"] == "/meets/2?athlete=1&gone=1"
+    assert notice(web.get(response.headers["Location"]).text) == "Deleted 100m: 13.20 s."
+    assert [r["id"] for r in fake.rows["Results"]] == [1, 3, 4, 5, 6, 7, 8]
 
 
 def test_a_failed_delete_keeps_the_panel_with_could_not_save(fake, web):
