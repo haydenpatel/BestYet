@@ -3,6 +3,8 @@ started with. After an update, its next load is made a full one, which picks up 
 
 The version is a hash of the static files and base.html (the part of a page that is never swapped).
 It is in the address of each static file, and a page sends the one it was loaded with in a header.
+
+Pages themselves are never stored, so Back loads them from the server, with the addresses of now.
 """
 
 import hashlib
@@ -31,6 +33,13 @@ def register(app: Flask) -> None:
     def versioned(endpoint, values):
         if endpoint == "static":
             values.setdefault("v", version)
+
+    @app.after_request
+    def never_stored(response):
+        # Also the empty HX-Redirect answer, which has the address of the page itself.
+        if response.mimetype == "text/html":
+            response.headers["Cache-Control"] = "no-store"
+        return response
 
     @app.before_request
     def load_whole_page_after_an_update():

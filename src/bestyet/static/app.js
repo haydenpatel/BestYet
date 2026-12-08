@@ -273,7 +273,8 @@
   });
 
   document.addEventListener("htmx:afterRequest", function (event) {
-    if (event.detail.xhr !== request) return;
+    // Before a whole page load (below), the bar and the dimming stay until the page is left.
+    if (event.detail.xhr !== request || outOfDate) return;
     done();
     // A new page, for screen readers: what it says it did (a result added), else its title.
     var said = document.querySelector("#page [data-announce]");

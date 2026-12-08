@@ -71,6 +71,18 @@ def test_up_to_date_and_whole_page_loads_are_answered_as_before(web):
         assert "<h1>Meets</h1>" in response.text
 
 
+def test_pages_are_never_stored_so_back_loads_them_from_the_server(web):
+    for path, headers in (
+        ("/meets", {}),
+        ("/meets", current(web)),
+        ("/meets", stale()),
+        ("/x", {}),
+    ):
+        assert web.get(path, headers=headers).headers["Cache-Control"] == "no-store"
+    with web.get("/static/app.js") as response:
+        assert "no-store" not in response.headers.get("Cache-Control", "")
+
+
 def test_a_saved_form_is_taken_once_and_its_confirmation_is_loaded_whole(fake, web):
     before = len(fake.rows["Results"])
     sent = web.post("/meets/1/add?athlete=1", data={"event": "1", "mark": "13.10"}, headers=stale())
@@ -112,3 +124,5 @@ def test_the_script_keeps_the_history_when_it_loads_a_page_whole(web):
     assert "outOfDate = true;" in handler
     # an old page brought back from the browser's page cache is loaded again
     assert "if (outOfDate) return location.reload();" in script
+    # the bar and the dimming stay while the whole page is on its way
+    assert "if (event.detail.xhr !== request || outOfDate) return;\n    done();" in script
