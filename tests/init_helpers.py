@@ -97,7 +97,7 @@ def drifted_tables():
     results = tables["Results"]
     results["Implement"]["recalcDeps"] = ["L", results["Event"]["colRef"]]
     tables["Meets"]["ResultCount"]["formula"] = OLD_RESULT_COUNT
-    results["Meet"]["visibleCol"] = tables["Meets"]["Location"]["colRef"]
+    results["Event"]["visibleCol"] = tables["Events"]["Kind"]["colRef"]
     return tables
 
 

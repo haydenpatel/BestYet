@@ -7,7 +7,14 @@ import httpx
 from flask import Flask, abort, redirect, render_template, request, url_for
 
 from bestyet import dates, errors, marks, meet_form, meets, pbs, result_form
-from bestyet.check import ContractError, format_suggestions, keep_warnings, require_contract
+from bestyet.check import (
+    MEET_LABEL_SUGGESTION,
+    MEET_LABEL_TIP,
+    ContractError,
+    format_suggestions,
+    keep_warnings,
+    require_contract,
+)
 from bestyet.config import Config, ConfigError
 from bestyet.data import Data, Meet, Result, current_data
 from bestyet.grist import REQUEST_TIMEOUT, GristClient, GristError
@@ -30,7 +37,8 @@ def create_app(
     With no `config`, it is read from the environment. Unless `verify` is False, the Grist
     document is checked against the schema contract first (read only, the same check as
     `bestyet-init --check`), and a missing or invalid setting or a difference raises
-    `StartupError` with a message naming every problem; suggestions are logged as warnings.
+    `StartupError` with a message naming every problem; suggestions are logged as warnings
+    (and the meet-label tip shows on the Meets screen).
     `transport` is for tests.
     """
     try:
@@ -44,7 +52,7 @@ def create_app(
             config.grist_url, config.grist_doc_id, config.grist_api_key, transport=transport
         ) as check:
             try:
-                suggestions = require_contract(check, config.keep_columns)
+                suggestions = require_contract(check, config.keep_columns, config.label_key_end)
             except ContractError as e:
                 raise StartupError(str(e)) from None
             except GristError as e:
@@ -64,6 +72,7 @@ def create_app(
         app.logger.warning(warning)
     if suggestions:  # they do not stop the app
         app.logger.warning(format_suggestions(suggestions))
+    meet_tip = MEET_LABEL_TIP if MEET_LABEL_SUGGESTION in suggestions else None
     app.extensions["bestyet_data"] = Data(client)
     errors.register(app, config)
     app.add_template_filter(marks.format_value, "mark")
@@ -151,6 +160,7 @@ def create_app(
             "meets.html",
             meets=meets.newest_first(current_data().meets()),
             today=dates.today(config.tz),
+            tip=meet_tip,
         )
 
     @app.get("/meets/new")

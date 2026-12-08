@@ -72,6 +72,7 @@ h1 { margin: 0; font-size: 1.5rem; line-height: 1.2; }
 .title { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 12px; }
 .button.small { flex: none; padding: 4px 16px; }
 .note { color: var(--muted); }
+.tip { margin: 0 0 12px; font-size: 0.9375rem; }
 
 /* Personal bests: a card per category, two lines per best. A long event name wraps beside the
    mark, which never does. Meets: one card, rows styled the same, the result count in the mark's

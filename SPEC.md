@@ -34,12 +34,13 @@ Let a parent or coach, from a phone:
 | `PORT` | Port the app listens on | No |
 | `TZ` | Time zone used to work out today's date (default for a new meet, and which year a date can omit) | No |
 | `BESTYET_KEEP_COLUMNS` | Comma-separated `Table.Column` names whose formula, trigger settings and shown column are kept as they are (for example `Meets.ResultCount,Results.Implement`). Keeping a column means accepting its values as they are: the check no longer reports it. An unknown name is warned about and ignored | No |
+| `BESTYET_LABEL_KEY_END` | End date (`YYYY-MM-DD`, default `2099-12-31`) the `Meets.Label` sort key counts back from; it covers about 127 years before it. `bestyet-init` writes it into the formula; a changed setting is a suggestion until `bestyet-init` updates the formula. Anything other than a valid date is a startup error | No |
 
 `GRIST_URL` must be overridable per environment (for example a public URL in development and an internal service URL in production). Nothing may be hardcoded. Ship a `.env.example` with placeholders only, and gitignore `.env`.
 
 ## Grist data model (the contract)
 
-Table and column ids are case sensitive. At startup, read the schema from `GET /api/docs/{doc}/tables` and `.../columns`, and fail loudly with a clear message on anything that would make BestYet show wrongly calculated data: a missing table or column, a wrong type, or a formula or trigger setting that differs from the contract. The app's message ends with the same hint as `--check`: run `bestyet-init`, or fix in Grist what it does not change. A display-only difference (the column a Ref shows, or the formula of a column marked display-only in the contract) is a suggestion: logged at startup, it does not stop the app.
+Table and column ids are case sensitive. At startup, read the schema from `GET /api/docs/{doc}/tables` and `.../columns`, and fail loudly with a clear message on anything that would make BestYet show wrongly calculated data: a missing table or column, a wrong type, or a formula or trigger setting that differs from the contract. The app's message ends with the same hint as `--check`: run `bestyet-init`, or fix in Grist what it does not change. A display-only difference (the column a Ref shows, or a column marked display-only in the contract that is missing or has another formula) is a suggestion: logged at startup, it does not stop the app.
 
 ### Athletes
 - `Name` (Text)
@@ -54,10 +55,11 @@ Table and column ids are case sensitive. At startup, read the schema from `GET /
 - The default event list is opt-in (`--seed-events` in the init script), not loaded by default. It assigns Sprints (60m to 400m), Middle distance (800m, 1500m, 3000m), Hurdles (80m Hurdles, 100m Hurdles), Jumps (Long Jump, High Jump, Triple Jump) and Throws (Shot Put, Discus, Javelin, Turbo Javelin, Vortex). An existing event keeps its category.
 
 ### Meets
-- `Name` (Text, for example "Club night 12 Nov 2025"). The same name may be used on another date; the app refuses a second meet with the same name and date (see Validation).
+- `Name` (Text, for example "Club night"). The same name may be used on another date; the app refuses a second meet with the same name and date (see Validation).
 - `Date` (Date)
 - `Location` (Text)
 - `ResultCount` (Int, formula, read only): the number of results in the meet.
+- `Label` (Text, formula, display-only): a sort key, the name and the date, for example "[KLT] Club night · 19 Nov" (the year shows when it is not this year, by Grist's `TODAY()`). The key is the number of days from the meet's date to an end date (setting `BESTYET_LABEL_KEY_END`, default 2099-12-31), as 3 base-36 characters (0-9, then A-Z), so Grist's A-Z sorted meet picker lists the newest first. It covers about 127 years (46,654 days) back from the end date: an older meet gets `ZZY`, a meet after the end date `000`. An undated meet (or one with text in `Date`) is `[ZZZ] Name` and goes last. Grist's meet picker shows it. The app never reads it.
 
 ### Implements (lookup table)
 - `Event` (Ref to Events), `Grade` (Choice), `Division` (Choice), `Weight` (Text, for example "500g", "1.500kg").
@@ -90,7 +92,9 @@ Computed by Grist, read only (never write these):
 Grist keeps a summary table only while a view section uses it. The contract therefore also includes a page named `Personal Bests` (the desktop view of personal bests) that shows the summary table. Do not delete the page.
 
 ### Ref columns show names
-`Results.Athlete`, `Results.Event`, `Results.Meet` and `Implements.Event` show the target's `Name`, not the row id (Grist `visibleCol`), and so do the summary table's Athlete, Event and `BestMeet` columns.
+`Results.Athlete`, `Results.Event` and `Implements.Event` show the target's `Name`, not the row id (Grist `visibleCol`), and so do the summary table's Athlete, Event and `BestMeet` columns. `Results.Meet` shows `Meets.Label`, so meets with the same name can be told apart.
+
+On a document without `Meets.Label`, or whose `Results.Meet` shows another column, the startup log and `--check` list the suggestion "Grist's meet picker can't tell same-named meets apart" with the hint to run `bestyet-init`, and the Meets screen shows "The Grist document needs an update. See the app log for details." The app still starts. The tip stays until the app is restarted after `bestyet-init`.
 
 ### Reference formulas (to recreate the schema in a fresh document)
 
@@ -126,6 +130,23 @@ return all(not r.Date or r.Date >= $Date for r in tied)
 ```
 
 `Meets.ResultCount` (regular formula, Int): `len(Results.lookupRecords(Meet=$id))`
+
+`Meets.Label` (regular formula, Text, display-only; the number in the key line is the `BESTYET_LABEL_KEY_END` setting as a day count, so the check and the init script use the formula built from the setting, and a changed setting is a differing formula):
+```python
+try:
+  days = 766644 - $Date.toordinal()  # days to 2099-12-31
+except (AttributeError, ValueError):  # empty, or text in the Date cell
+  return "[ZZZ] %s" % $Name
+n = min(max(days, 0), 36 ** 3 - 2)
+key = ""
+for _ in range(3):
+  n, d = divmod(n, 36)
+  key = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"[d] + key
+day = "%d %s" % ($Date.day, $Date.strftime("%b"))
+if $Date.year != TODAY().year:
+  day += " %d" % $Date.year
+return "[%s] %s · %s" % (key, $Name, day)
+```
 
 `Results.Grade` (trigger formula, recalculate when `Athlete` changes): `$Athlete.Grade`
 
@@ -247,7 +268,7 @@ Requirements:
 - Makes no assumptions about the environment: it works on a document with any name, against any Grist server. `--create` defaults to the name "BestYet" and accepts any `--name`. Nothing in the script or the app may require a particular name or marker, so anyone can set up a fresh production document with it.
 - Idempotent: running it again on an already initialised document makes no changes and says so. It never drops or renames anything, never changes rows, and never changes a column's type or whether it is a formula column (those are listed for a fix in Grist).
 - Brings an existing document up to the contract: where a contract column's formula, trigger settings (`recalcWhen`, `recalcDeps`) or shown column (`visibleCol`) differs from the contract, the plan lists it under "Changes to existing columns" with what it is now and what it will be. Nothing changes until the user confirms; one confirmation covers the whole plan, and `--yes` applies it too. A column of another type gets no change, and the columns in `BESTYET_KEEP_COLUMNS` are listed as kept and left as they are.
-- Optional `--check`: validates an existing document against the contract and reports every difference (exit non-zero), marking those `bestyet-init` does not change "(fix in Grist)". A differing formula or trigger setting is a difference too. A display-only difference (a shown column, or a display-only formula) is listed under `Suggestions:` instead, with the hint to run `bestyet-init`, and does not fail the check. Kept columns are not reported. The app reuses the same check at startup.
+- Optional `--check`: validates an existing document against the contract and reports every difference (exit non-zero), marking those `bestyet-init` does not change "(fix in Grist)". A differing formula or trigger setting is a difference too. A display-only difference (a shown column, or a display-only column that is missing or has another formula) is listed under `Suggestions:` instead, with the hint to run `bestyet-init`, and does not fail the check. Kept columns are not reported. The app reuses the same check at startup.
 - Refuses to modify a document that already has unrelated tables unless the owner passes an explicit flag. The one exception is Grist's empty default table (`Table1`, columns A, B, C) in a document the script has just created: it is removed only if it is the only table, has only the default columns and has no rows, and otherwise left with a warning.
 - Prints the whole plan before changing anything and asks for confirmation (`--yes` skips the prompt; `--dry-run` only prints the plan). Without a terminal and without `--yes` or `--dry-run` it refuses. Suitable as a one-off container command: configuration from environment variables only, output on stdout/stderr, nothing written to disk.
 - Prints what it did, never prints the API key, and exits non-zero on failure.
