@@ -67,18 +67,19 @@ def test_names_are_escaped(fake, web):
 def test_links_keep_a_path_prefix(web):
     response = web.get("/?athlete=1", environ_overrides={"SCRIPT_NAME": "/bestyet"})
     assert chips(response)[0][1] == "/bestyet/?athlete=1"
-    assert 'href="/bestyet/static/app.css"' in response.text
+    assert 'href="/bestyet/static/app.css?v=' in response.text
 
 
 def test_assets_are_local_and_served_by_the_app(web):
     html = web.get("/").text
     assets = re.findall(r'(?:<link [^>]*href|<script [^>]*src)="([^"]*)"', html)
-    assert assets == ["/static/app.css", "/static/htmx.min.js", "/static/app.js"]
+    names = [path.partition("?")[0] for path in assets]
+    assert names == ["/static/app.css", "/static/htmx.min.js", "/static/app.js"]
     texts = [html]
     for path in assets:
         with web.get(path) as response:
             assert response.status_code == 200
-            if path != "/static/htmx.min.js":  # as released; its checksum is tested
+            if "htmx.min.js" not in path:  # as released; its checksum is tested
                 texts.append(response.text)
     for text in texts:
         for external in ("http:", "https:", "@import", "url("):
@@ -177,5 +178,5 @@ def test_error_pages_share_the_layout_and_lead_home():
     transport = httpx.MockTransport(lambda r: httpx.Response(500, json={"error": "no"}))
     response = create_app(CONFIG, verify=False, transport=transport).test_client().get("/")
     assert response.status_code == 502
-    assert 'href="/static/app.css"' in response.text
+    assert 'href="/static/app.css?v=' in response.text
     assert 'class="button" href="/">Go to Personal Bests</a>' in response.text
