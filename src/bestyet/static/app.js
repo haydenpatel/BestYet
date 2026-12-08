@@ -287,9 +287,11 @@
   // After an update the server asks for a whole page load (HX-Redirect, assets.py). htmx would add
   // a history entry for it, so where it would not have added one, the page is loaded here instead.
   // The button of a form that was saved stays off until the page is left (keepIndicators).
+  var outOfDate = false; // set once the server has asked
   document.addEventListener("htmx:beforeOnLoad", function (event) {
     var path = event.detail.xhr.getResponseHeader("HX-Redirect");
     if (!path) return;
+    outOfDate = true;
     var back = sending(event.detail) && stepsBackTo(path) === 1; // as a saved form, below
     var elt = event.detail.requestConfig.elt;
     if (!back && !elt.closest('[hx-replace-url="true"]') && !samePlace(path)) return;
@@ -466,9 +468,11 @@
     button.form.querySelector(asking ? ".delete-confirm" : ".delete-tap").focus();
   });
 
-  // Back from another site can restore the page as it was left.
+  // Back from another site, or from a whole page load, can restore the page as it was left. One
+  // from before an update is loaded again.
   window.addEventListener("pageshow", function (event) {
     if (!event.persisted) return;
+    if (outOfDate) return location.reload();
     done();
     warn("");
     resetDropdown();

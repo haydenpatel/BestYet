@@ -17,7 +17,8 @@ HEADER = "BestYet-Assets"  # set on <body> in base.html
 def version_of(app: Flask) -> str:
     package = Path(app.root_path)
     digest = hashlib.sha256()
-    for path in [*sorted(Path(app.static_folder).iterdir()), package / "templates" / "base.html"]:
+    static = sorted(p for p in Path(app.static_folder).rglob("*") if p.is_file())
+    for path in [*static, package / "templates" / "base.html"]:
         digest.update(f"{path.name}\0".encode() + path.read_bytes() + b"\0")
     return digest.hexdigest()[:12]
 
@@ -45,5 +46,5 @@ def register(app: Flask) -> None:
         shown = urlsplit(request.headers.get("HX-Current-URL", "")).path
         if request.endpoint == "meet_add" and "added" not in request.args and shown == path:
             return None
-        query = request.query_string.decode("ascii", "replace")
+        query = request.query_string.decode("latin-1")  # as a header takes it
         return "", {"HX-Redirect": f"{path}?{query}" if query else path}

@@ -109,3 +109,6 @@ def test_the_script_keeps_the_history_when_it_loads_a_page_whole(web):
     assert "!elt.closest('[hx-replace-url=\"true\"]') && !samePlace(path)) return;" in handler
     assert "event.detail.keepIndicators = true;" in handler
     assert "history.back();" in handler and "location.replace(path);" in handler
+    assert "outOfDate = true;" in handler
+    # an old page brought back from the browser's page cache is loaded again
+    assert "if (outOfDate) return location.reload();" in script
