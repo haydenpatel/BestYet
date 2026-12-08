@@ -1,0 +1,75 @@
+{# Add result: a bar over the tabs, and the panel that takes its place, over the results. The meet
+   is the page's; the athlete is chosen with the chips, so it is in the address and kept after
+   saving (app.js carries what is typed across a chip). Open and closed are pages of their own (the
+   bar and × are links), so it all works without scripting; htmx swaps them in place, with no new
+   history entry and no scrolling, and app.js slides the panel in, moves the focus and closes it on
+   Escape. The form is sent like the
+   meet form (meet_form.html); after saving, the panel opens again for the same athlete, saying
+   what was added, ready for the next result. #}
+<div class="dock" hx-swap="outerHTML show:none">
+  {% if adding %}
+  <section class="panel" id="add-panel" aria-labelledby="add-title" data-add-panel>
+    <div class="panel-head">
+      <h2 id="add-title">Add result</h2>
+      <a class="close" href="{{ url_for('meet_detail', meet_id=meet.id, athlete=wanted) }}" hx-replace-url="true" data-add-toggle aria-label="Close Add result">×</a>
+    </div>
+    {% if not everyone %}
+    <p class="note">No athletes yet. Add them in Grist.</p>
+    {% else %}
+    {{ athlete_chips(everyone, selected, "meet_add", {"meet_id": meet.id}) }}
+    {# A save that failed: from the server, or put here by app.js with the page kept as it is. #}
+    <p class="problem" role="alert" data-save-failed="{{ not_saved }}"{% if not problem %} hidden{% endif %}>{{ problem or "" }}</p>
+    {% if added %}
+    <p class="added" role="status" data-announce>Added {{ added.event }}: {{ added.value|mark(kinds.get(added.event_id)) if added.value is not none else added.mark }}{% if added.place and added.place > 0 %}, {{ added.place|place }}{% endif %}.</p>
+    {% endif %}
+    {% set errors = form.errors %}
+    <form class="form" method="post" action="{{ url_for('add_result', meet_id=meet.id, athlete=selected.id if selected else none) }}"
+          hx-replace-url="true" hx-disabled-elt="find button" hx-request='{"timeout": 20000}'>
+      <div class="field">
+        <label for="event">Event</label>
+        {# Each event carries its mark hint, which app.js shows when it is chosen. #}
+        <select id="event" name="event" required data-hints
+          {%- if errors.event %} aria-invalid="true" aria-describedby="event-error" autofocus{% elif added %} autofocus{% endif %}>
+          <option value=""{% if not form.event %} selected{% endif %} disabled data-hint="{{ hint }}">Choose an event</option>
+          {% set chosen = namespace(hint=hint) %}
+          {% for label, group in event_groups %}
+          <optgroup label="{{ label }}">
+            {% for event in group %}
+            {% set here = form.event == event.id|string %}
+            {% if here %}{% set chosen.hint = hints[event.id] %}{% endif %}
+            <option value="{{ event.id }}" data-hint="{{ hints[event.id] }}"{% if here %} selected{% endif %}>{{ event.name }}</option>
+            {% endfor %}
+          </optgroup>
+          {% endfor %}
+        </select>
+        {% if errors.event %}<p class="field-error" id="event-error">{{ errors.event }}</p>{% endif %}
+      </div>
+      <div class="field-row">
+        <div class="field mark">
+          <label for="mark">Mark</label>
+          <input id="mark" name="mark" value="{{ form.mark }}" required inputmode="decimal" autocomplete="off"
+            {%- if errors.mark %} aria-invalid="true" aria-describedby="mark-error mark-hint"{% if not errors.event %} autofocus{% endif %}
+            {%- elif form.warning %} aria-describedby="mark-warning mark-hint" autofocus
+            {%- else %} aria-describedby="mark-hint"{% endif %}>
+          <p class="hint" id="mark-hint">{{ chosen.hint }}</p>
+          {% if errors.mark %}<p class="field-error" id="mark-error">{{ errors.mark }}</p>{% endif %}
+          {% if form.warning %}<p class="field-error" id="mark-warning">{{ form.warning }} Save again to keep it.</p>{% endif %}
+          {% if form.confirmed %}<input type="hidden" name="confirmed" value="{{ form.confirmed }}">{% endif %}
+        </div>
+        <div class="field place">
+          <label for="place">Place <span class="optional">(optional)</span></label>
+          <input id="place" name="place" value="{{ form.place }}" inputmode="numeric" autocomplete="off"
+            {%- if errors.place %} aria-invalid="true" aria-describedby="place-error"{% if not errors.event and not errors.mark %} autofocus{% endif %}{% endif %}>
+          {% if errors.place %}<p class="field-error" id="place-error">{{ errors.place }}</p>{% endif %}
+        </div>
+      </div>
+      <div class="actions">
+        <button class="button" type="submit">Save</button>
+      </div>
+    </form>
+    {% endif %}
+  </section>
+  {% else %}
+  <a class="add-bar" id="add-bar" href="{{ url_for('meet_add', meet_id=meet.id, athlete=wanted) }}" hx-replace-url="true" data-add-toggle><span class="add-sign" aria-hidden="true">+</span>Add result</a>
+  {% endif %}
+</div>

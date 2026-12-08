@@ -117,13 +117,31 @@
     return detail.requestConfig.verb !== "get";
   }
 
+  // A form with a place of its own for a failed save (Add result) shows it there, above the form.
+  function saveFailedSlot(detail) {
+    // The form that was sent: in a response's event, `elt` is the page's target, not the form.
+    var sender = (detail.requestConfig && detail.requestConfig.elt) || detail.elt;
+    var form = sender.closest && sender.closest("form");
+    var panel = form && form.closest("[data-add-panel]");
+    return panel && panel.querySelector("[data-save-failed]");
+  }
+
   function failed(event) {
     resetDropdown();
-    // _switcher.js hides it on the way to the remembered athlete
-    document.querySelector("main").style.visibility = "";
+    // _switcher.js hides what holds the chips on the way to the remembered athlete
+    document.querySelectorAll(".switcher").forEach(function (switcher) {
+      switcher.parentElement.style.visibility = "";
+    });
     // A form keeps what was typed: sending it again is the retry. If it did reach Grist, a new
-    // meet sent again is refused as a duplicate.
+    // meet sent again is refused as a duplicate; a result sent again is added twice.
     if (sending(event.detail)) {
+      var slot = saveFailedSlot(event.detail);
+      if (slot) {
+        slot.textContent = slot.dataset.saveFailed; // the server's own wording
+        slot.hidden = false;
+        slot.scrollIntoView({ block: "nearest" }); // the panel scrolls: Save may have hidden it
+        return;
+      }
       warn("Could not save. Check the connection and try again.");
       return;
     }
@@ -206,9 +224,31 @@
     }
   });
 
+  // Set while the Add result bar or its × is being followed: once the page is in, the panel slides
+  // up and its event picker has the focus, or, closed, the bar has it. With nobody chosen yet the
+  // athletes have the focus, and choosing one (the switcher does, for a remembered athlete) is part
+  // of the same opening: it stays set until the picker has the focus.
+  var toggling = false;
+  var sliding = false; // the panel has yet to slide up
+
   document.addEventListener("htmx:beforeRequest", function (event) {
     done();
     warn("");
+    document.querySelectorAll("[data-save-failed]").forEach(function (slot) {
+      slot.hidden = true;
+    });
+    var elt = event.detail.elt;
+    if (elt.matches && elt.matches("[data-add-toggle]")) {
+      toggling = sliding = true;
+    } else if (!(toggling && elt.matches && elt.matches(".chip, .pick"))) {
+      toggling = sliding = false;
+    }
+    // What was said about the last result is not said again, nor left beside a failure.
+    if (sending(event.detail)) {
+      document.querySelectorAll("[data-announce]").forEach(function (note) {
+        note.remove();
+      });
+    }
     request = event.detail.xhr;
     var saving = sending(event.detail);
     // Loading the page already shown only refreshes it.
@@ -229,7 +269,9 @@
   document.addEventListener("htmx:afterRequest", function (event) {
     if (event.detail.xhr !== request) return;
     done();
-    if (event.detail.xhr.status) announce(document.title); // a new page, for screen readers
+    // A new page, for screen readers: what it says it did (a result added), else its title.
+    var said = document.querySelector("#page [data-announce]");
+    if (event.detail.xhr.status) announce(said ? said.textContent : document.title);
   });
 
   // No answer at all, or none within htmx's timeout.
@@ -252,6 +294,12 @@
       event.detail.shouldSwap = false;
       goingUp = true;
       history.back();
+      return;
+    }
+    // Add result keeps the page as it is when Grist could not save, so nothing typed is lost.
+    if (sending(event.detail) && event.detail.xhr.status === 502 && saveFailedSlot(event.detail)) {
+      event.detail.shouldSwap = false;
+      failed(event);
       return;
     }
     if (event.detail.serverResponse.indexOf('id="page"') === -1) {
@@ -285,6 +333,81 @@
   }
   document.addEventListener("htmx:pushedIntoHistory", notePending);
   document.addEventListener("htmx:replacedInHistory", notePending);
+
+  // Choosing an athlete in the panel loads it again for them: what is typed goes across. Taken as
+  // the new page arrives, so nothing typed while it was on the way is lost.
+  var TYPED = ["event", "mark", "place"];
+  var typed;
+  document.addEventListener("htmx:beforeSwap", function (event) {
+    var elt = event.detail.requestConfig.elt;
+    var panel = elt.matches(".chip") && elt.closest("[data-add-panel]");
+    typed = panel
+      ? TYPED.map(function (id) {
+          var field = panel.querySelector("#" + id);
+          return field ? field.value : "";
+        })
+      : null;
+  });
+  document.addEventListener("htmx:afterSettle", function () {
+    if (!typed) return;
+    TYPED.forEach(function (id, i) {
+      var field = document.getElementById(id);
+      if (!field || !typed[i]) return;
+      field.value = typed[i];
+      field.dispatchEvent(new Event("change", { bubbles: true })); // the mark's hint follows
+    });
+    typed = null;
+  });
+
+  // Add result. A page with the panel open (from the bar, or after saving) moves the focus and
+  // shows the result just added in the room above the panel.
+  document.addEventListener("htmx:afterSettle", function () {
+    var panel = document.querySelector("[data-add-panel]");
+    if (toggling) {
+      if (panel) {
+        if (sliding) panel.classList.add("opening");
+        sliding = false;
+        // The event picker, else (nobody chosen) the athletes, else the ×.
+        var nobody = panel.querySelector(".chips") && !panel.querySelector('.chips [aria-current="true"]');
+        var first = [nobody ? null : "#event", ".switcher.collapsed select", ".chips a", ".close"]
+          .map(function (selector) {
+            return selector && panel.querySelector(selector);
+          })
+          .filter(Boolean)[0];
+        first.focus();
+        toggling = first.id !== "event"; // else the athlete is yet to be chosen
+      } else {
+        toggling = false;
+        var bar = document.getElementById("add-bar");
+        if (bar) bar.focus();
+      }
+    }
+    var row = document.querySelector(".just-added");
+    if (row && panel) {
+      var room = panel.getBoundingClientRect().top;
+      var box = row.getBoundingClientRect();
+      if (box.bottom > room - 12) window.scrollBy(0, box.bottom - room + 12);
+      else if (box.top < 12) window.scrollBy(0, box.top - 12);
+    }
+  });
+
+  // Escape closes the panel, as its × does. Not from a dropdown, which Escape may only be closing
+  // (the page cannot tell): that would drop what was typed.
+  document.addEventListener("keydown", function (event) {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    if (event.target.tagName === "SELECT") return;
+    var close = document.querySelector("[data-add-panel] .close");
+    if (close) close.click();
+  });
+
+  // The mark's hint follows the event chosen.
+  document.addEventListener("change", function (event) {
+    var select = event.target;
+    if (!select.matches("select[data-hints]")) return;
+    var hint = document.getElementById("mark-hint");
+    var option = select.options[select.selectedIndex];
+    if (hint && option) hint.textContent = option.dataset.hint;
+  });
 
   // Back from another site can restore the page as it was left.
   window.addEventListener("pageshow", function (event) {

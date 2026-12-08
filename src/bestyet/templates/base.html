@@ -50,12 +50,16 @@
     <main>
       {% block body %}{% endblock %}
     </main>
-    <nav class="tabs" aria-label="Main">
-      <a id="tab-home" href="{{ url_for('home') }}"{% if request.endpoint == 'home' %} aria-current="page"{% endif %} aria-label="Personal Bests">PBs</a>
-      {# Inside Meets (a meet, or a meet form) the Meets tab looks current but is not read out as
-         such, and it leads up as "‹ Meets" does. #}
-      <a id="tab-meets" href="{{ url_for('meet_list') }}"{% if request.endpoint == 'meet_list' %} aria-current="page"{% elif request.endpoint in ('meet_detail', 'new_meet', 'add_meet', 'edit_meet', 'update_meet') %} class="current" hx-replace-url="true" data-up{% endif %}>Meets</a>
-    </nav>
+    {# The foot stays at the bottom of the screen: a page's own bar (if any) over the tabs. #}
+    <div class="foot">
+      {% block foot %}{% endblock %}
+      <nav class="tabs" aria-label="Main">
+        <a id="tab-home" href="{{ url_for('home') }}"{% if request.endpoint == 'home' %} aria-current="page"{% endif %} aria-label="Personal Bests">PBs</a>
+        {# Inside Meets (a meet, or a meet form) the Meets tab looks current but is not read out as
+           such, and it leads up as "‹ Meets" does. #}
+        <a id="tab-meets" href="{{ url_for('meet_list') }}"{% if request.endpoint == 'meet_list' %} aria-current="page"{% elif request.endpoint in ('meet_detail', 'meet_add', 'add_result', 'new_meet', 'add_meet', 'edit_meet', 'update_meet') %} class="current" hx-replace-url="true" data-up{% endif %}>Meets</a>
+      </nav>
+    </div>
   </div>
 </body>
 </html>

@@ -25,11 +25,12 @@
         return a.dataset.athleteId === id;
       });
       if (stored) {
-        // Keep "nobody chosen" from showing on the way; show it after all if that stalls.
-        var main = switcher.parentElement;
-        main.style.visibility = "hidden";
+        // Keep "nobody chosen" (what holds the chips) from showing on the way; show it after all
+        // if that stalls.
+        var holder = switcher.parentElement;
+        holder.style.visibility = "hidden";
         setTimeout(function () {
-          main.style.visibility = "";
+          holder.style.visibility = "";
         }, 3000);
         // Once htmx has the page. Replacing, so Back does not return to nobody being chosen.
         var go = function () {

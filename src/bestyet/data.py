@@ -3,7 +3,8 @@
 Grist owns the logic: `Value`, `Date`, `IsPB` and `IsNewPB` on Results, `ResultCount` on Meets
 and `Best`, `BestMeet` and `BestDate` on the PB summary table are read as Grist computed them,
 never recalculated here. A cell Grist could not compute, or an empty one, reads as None.
-Writes send raw inputs only (a meet's name, date and location), never a computed column.
+Writes send raw inputs only (a meet's name, date and location; a result's athlete, event, meet,
+mark and place), never a computed column.
 """
 
 import json
@@ -157,6 +158,18 @@ class Data:
 
     def update_meet(self, meet_id: int, name: str, day: date, location: str) -> None:
         self._client.patch("Meets", [{"id": meet_id, "fields": _meet_fields(name, day, location)}])
+
+    def add_result(
+        self, meet_id: int, athlete_id: int, event_id: int, mark: str, place: int | None
+    ) -> int:
+        """Add a result. Returns its row id.
+
+        Athlete and Event go in the same call, so Grist's trigger formulas fill in Grade,
+        Division and Implement. An empty place is left out."""
+        fields = {"Athlete": athlete_id, "Event": event_id, "Meet": meet_id, "Mark": mark}
+        if place is not None:
+            fields["Place"] = place
+        return self._client.add("Results", [fields])[0]
 
     def results(self) -> list[Result]:
         self._lookups.invalidate()  # names as they are now, not as cached up to 30 s ago
