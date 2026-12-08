@@ -425,25 +425,10 @@
     if (hint && option) hint.textContent = option.dataset.hint;
   });
 
-  // Delete (Edit result) asks with a second tap: "Delete" gives its place to a red "Delete this
-  // result?", a plain submit button, which this script leaves alone. A tap elsewhere, or about
-  // 5 s, swaps them back. Without this script the form's fold-out asks instead, so the page only
-  // switches to the buttons once it is here.
-  var ASK_FOR = 5000;
-  var asked, askTimer; // the delete form that is asking
-  function unask() {
-    clearTimeout(askTimer);
-    if (!asked) return;
-    var confirm = asked.querySelector(".delete-confirm");
-    if (confirm.disabled) {
-      askTimer = setTimeout(unask, ASK_FOR); // being sent: it stays for now
-      return;
-    }
-    var held = document.activeElement === confirm;
-    asked.classList.remove("armed");
-    if (held) asked.querySelector(".delete-tap").focus();
-    asked = null;
-  }
+  // Delete (Edit result) asks first: "Delete" gives its place to a red "Delete this result?", a
+  // plain submit button which this script leaves alone, and "Cancel", which swaps them back.
+  // Without this script the form's fold-out asks instead, so the page only switches to the buttons
+  // once it is here.
   function ready() {
     document.querySelectorAll(".delete-form").forEach(function (form) {
       form.classList.add("tap");
@@ -452,15 +437,12 @@
   ready();
   document.addEventListener("htmx:afterSettle", ready);
   document.addEventListener("click", function (event) {
-    if (event.target.closest(".delete-confirm")) return;
-    var button = event.target.closest("[data-delete-ask]");
-    unask();
+    var button = event.target.closest("[data-delete-ask], [data-delete-cancel]");
     if (!button) return;
-    asked = button.form;
-    asked.classList.add("armed");
-    asked.querySelector(".delete-confirm").focus(); // "Delete" is gone from under the keyboard
-    announce("Tap again to delete.");
-    askTimer = setTimeout(unask, ASK_FOR);
+    var asking = button.hasAttribute("data-delete-ask");
+    button.form.classList.toggle("armed", asking);
+    // the button tapped is gone: the keyboard moves to the one that took its place
+    button.form.querySelector(asking ? ".delete-confirm" : ".delete-tap").focus();
   });
 
   // Back from another site can restore the page as it was left.

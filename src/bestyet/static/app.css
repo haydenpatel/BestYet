@@ -286,11 +286,12 @@ header .meet-detail { margin: -8px 0 12px; }
 .delete-fold p { margin: 16px 0; font-weight: 600; }
 .delete-fold .button { width: 100%; font: inherit; font-weight: 600; cursor: pointer; }
 /* Two taps in a row are two taps, not a zoom. */
-.delete-tap, .delete-confirm { width: 100%; font: inherit; font-weight: 600; cursor: pointer; touch-action: manipulation; }
-/* Which button shows: selectors that outrank `.button`'s own display, further down. */
-.delete-form .delete-tap, .delete-form .delete-confirm { display: none; }
+.delete-tap { width: 100%; font: inherit; font-weight: 600; cursor: pointer; }
+.delete-tap, .delete-ask .button { touch-action: manipulation; }
+/* Which shows: selectors that outrank `.button`'s and `.actions`' own display. */
+.delete-form .delete-tap, .delete-form .delete-ask { display: none; }
 .delete-form.tap .delete-fold, .delete-form.tap.armed .delete-tap { display: none; }
-.delete-form.tap .delete-tap, .delete-form.tap.armed .delete-confirm { display: flex; }
+.delete-form.tap .delete-tap, .delete-form.tap.armed .delete-ask { display: flex; }
 .button.danger {
   border-color: var(--danger);
   background: var(--danger);

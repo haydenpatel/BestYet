@@ -3,10 +3,10 @@
    their own, so without scripting the row and × are links; app.js slides it in, moves the focus
    and closes it on Escape, and gives the focus back to the row. The form holds the fields as it
    opened (was_*), so that only what was changed is sent. Saving closes the panel on this meet.
-   Delete asks twice: with scripting a red "Delete this result?" button takes the place of
-   "Delete" (app.js), and tapping that deletes; without, a fold-out holds the question and the
-   button. The first button sends nothing and the second is a plain submit button, so no script
-   stands between the confirming tap and the form. #}
+   Delete asks first: with scripting "Delete" gives its place to a red "Delete this result?" and
+   "Cancel" (app.js); without, a fold-out holds the question and the button. "Delete" and "Cancel"
+   send nothing and the red one is a plain submit button, so no script stands between the
+   confirming tap and the form. #}
 {% set focus = focus_on(form, ["athlete", "event", "mark", "place", "meet"]) %}
 {% set errors = form.errors %}
 {% set back = "result-" ~ editing %}
@@ -54,10 +54,10 @@
       <button class="button" type="submit">Save</button>
     </div>
   </form>
-  {# The button that is shown is the one disabled while sending: the fold-out's (hidden with
-     scripting) or the confirm button (hidden without). #}
+  {# The buttons that are shown are the ones disabled while sending: the fold-out's (hidden with
+     scripting) or the confirm button and "Cancel" (hidden without). #}
   <form class="delete-form" method="post" action="{{ url_for('delete_result', result_id=editing) }}"
-        hx-replace-url="true" hx-disabled-elt="find .delete-confirm, find .delete-fold button" hx-request='{"timeout": 20000}' data-return="{{ back }}">
+        hx-replace-url="true" hx-disabled-elt="find .delete-confirm, find .delete-cancel, find .delete-fold button" hx-request='{"timeout": 20000}' data-return="{{ back }}">
     <input type="hidden" name="meet" value="{{ form.was.meet }}">
     <input type="hidden" name="athlete" value="{{ form.was.athlete }}">
     <input type="hidden" name="label" value="{{ label }}">
@@ -67,6 +67,9 @@
       <button class="button danger" type="submit">Delete</button>
     </details>
     <button class="button secondary delete-tap" type="button" data-delete-ask>Delete</button>
-    <button class="button danger delete-confirm" type="submit">Delete this result?</button>
+    <div class="actions delete-ask">
+      <button class="button danger delete-confirm" type="submit">Delete this result?</button>
+      <button class="button secondary delete-cancel" type="button" data-delete-cancel>Cancel</button>
+    </div>
   </form>
 </section>

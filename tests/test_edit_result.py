@@ -303,24 +303,25 @@ def test_the_delete_button_asks_twice(fake, web):
     # without scripting: a fold-out holds the question and the button
     assert "Delete this result? This cannot be undone." in form[2]
     assert '<summary class="button secondary">Delete result</summary>' in form[2]
-    # with scripting: "Delete" sends nothing; the red question that replaces it is a plain submit
+    # with scripting: "Delete" sends nothing; the question that replaces it is a plain submit,
+    # with "Cancel" beside it
     assert 'class="button secondary delete-tap" type="button" data-delete-ask>Delete<' in form[2]
-    assert (
-        'class="button danger delete-confirm" type="submit">Delete this result?</button>' in form[2]
-    )
+    ask = re.search(r'<div class="actions delete-ask">(.*?)</div>', form[2], re.DOTALL)[1]
+    assert re.findall(r'<button [^>]*type="(\w+)"[^>]*>([^<]*)</button>', ask) == [
+        ("submit", "Delete this result?"),
+        ("button", "Cancel"),
+    ]
     script = web.get("/static/app.js").text
-    # the confirming tap is left alone
-    assert 'if (event.target.closest(".delete-confirm")) return;' in script
-    assert "event.preventDefault(); // the first tap" not in script
-    assert "var ASK_FOR = 5000;" in script and "askTimer = setTimeout(unask, ASK_FOR);" in script
+    assert '"[data-delete-ask], [data-delete-cancel]"' in script
+    assert "ASK_FOR" not in script  # it stays until Cancel
     css = web.get("/static/app.css").text
     assert (
         ".delete-form.tap .delete-fold, .delete-form.tap.armed .delete-tap { display: none; }"
         in css
     )
     assert "touch-action: manipulation" in css
-    # hidden until app.js is there, by a selector that `.button`'s own display does not outrank
-    assert ".delete-form .delete-tap, .delete-form .delete-confirm { display: none; }" in css
+    # hidden until app.js is there, by selectors that outrank the buttons' own display
+    assert ".delete-form .delete-tap, .delete-form .delete-ask { display: none; }" in css
 
 
 def test_a_failed_save_keeps_the_panel_by_finding_the_form_that_was_sent(web):
@@ -441,7 +442,7 @@ def test_a_stored_mark_that_is_not_valid_does_not_block_the_rest(fake, web, stor
 def test_the_visible_delete_button_is_the_one_disabled_while_sending(web):
     html = web.get("/results/2/edit").text
     form = re.search(r'<form class="delete-form" [^>]*hx-disabled-elt="([^"]*)"', html)[1]
-    assert form == "find .delete-confirm, find .delete-fold button"
+    assert form == "find .delete-confirm, find .delete-cancel, find .delete-fold button"
     assert html.count('class="button secondary delete-tap"') == 1
     fold = re.search(r'<details class="delete-fold">(.*?)</details>', html, re.DOTALL)[1]
     assert '<button class="button danger" type="submit">Delete</button>' in fold
