@@ -11,6 +11,7 @@
   --on-accent: #ffffff;
   --tab-active: var(--accent); /* label of the current tab */
   --error: var(--accent); /* text of a form message */
+  --danger: #b3261e; /* Delete, once asked: white text on it is over 4.5:1 */
   /* Gold, for the New PB badge. */
   --badge-bg: #f2b705;
   --badge-text: #241a00;
@@ -31,6 +32,7 @@
     --on-accent: #ffffff;
     --tab-active: var(--text);
     --error: #ff8a70; /* the accent is too dim for text here */
+    --danger: #c9372e;
     --badge-bg: #f6c744;
     --badge-text: #241a00;
   }
@@ -132,7 +134,7 @@ h1 { margin: 0; font-size: 1.5rem; line-height: 1.2; }
 /* Grist's IsPB without IsNewPB: the same size, outlined. */
 .badge.pb { background: transparent; color: var(--text); box-shadow: inset 0 0 0 2px var(--line); }
 
-/* A meet on the Meets screen: the whole row opens it. */
+/* A meet on the Meets screen, or a result on a meet: the whole row opens it. */
 .row-link {
   display: block;
   margin: -10px -12px;
@@ -276,6 +278,30 @@ header .meet-detail { margin: -8px 0 12px; }
 .actions .button { flex: 1 1 8rem; font: inherit; font-weight: 600; cursor: pointer; }
 .button.secondary { border-color: var(--line); background: var(--surface); color: var(--text); }
 .button:disabled { opacity: 0.4; cursor: default; }
+
+/* Edit result, in the panel: Delete under the form. Without scripting a fold-out holds the question
+   and the button; with it (app.js adds `tap`) one button asks by turning red on the first tap. */
+.delete-form { margin-top: 16px; }
+.delete-fold summary { display: flex; list-style: none; cursor: pointer; }
+.delete-fold summary::-webkit-details-marker { display: none; }
+.delete-fold p { margin: 16px 0; font-weight: 600; }
+.delete-fold .button { width: 100%; font: inherit; font-weight: 600; cursor: pointer; }
+/* Two taps in a row are two taps, not a zoom. */
+.delete-tap { width: 100%; font: inherit; font-weight: 600; cursor: pointer; }
+.delete-tap, .delete-ask .button { touch-action: manipulation; }
+/* Which shows: selectors that outrank `.button`'s and `.actions`' own display. */
+.delete-form .delete-tap, .delete-form .delete-ask { display: none; }
+.delete-form.tap .delete-fold, .delete-form.tap.armed .delete-tap { display: none; }
+.delete-form.tap .delete-tap, .delete-form.tap.armed .delete-ask { display: flex; }
+.button.danger {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: var(--on-accent);
+}
+
+/* A result that was opened to edit stays marked while its panel is open. */
+.card li.editing { box-shadow: inset 4px 0 0 var(--accent); }
+.notice { margin-top: 0; }
 
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 

@@ -16,8 +16,10 @@ from bestyet.check import (
     require_contract,
 )
 from bestyet.config import Config, ConfigError
-from bestyet.data import Data, Meet, current_data
+from bestyet.data import Data, Meet, Result, current_data
 from bestyet.grist import REQUEST_TIMEOUT, GristClient, GristError
+
+LABEL_MOST = 60  # characters of a deleted result's description kept in the address
 
 
 class StartupError(click.ClickException):
@@ -180,51 +182,103 @@ def create_app(
     def update_meet(meet_id: int):
         return save_meet(meet_id)
 
-    def meet_view(meet_id: int, adding: bool = False) -> dict:
+    def describe(r: Result, kinds: dict, place: bool = True) -> str:
+        """A result as the screens say it: "100m: 13.20 s, 1st". With no mark (or place), those
+        parts are left out."""
+        mark = marks.format_value(r.value, kinds.get(r.event_id)) if r.value is not None else r.mark
+        said = f"{r.event or 'Result'}: {mark}" if mark else r.event or "Result"
+        return f"{said}, {meets.ordinal(r.place)}" if place and r.place and r.place > 0 else said
+
+    def notice(meet: Meet, results: list[Result], kinds: dict):
+        """What a save or delete of a result says on its meet (`?saved=`, `?deleted=`, `?gone=`),
+        and the result to light up. A result moved to another meet says where it went."""
+        if request.args.get("gone"):
+            return errors.GONE, None
+        if deleted := request.args.get("deleted"):
+            return f"Deleted {deleted[:LABEL_MOST]}." if deleted != "1" else "Result deleted.", None
+        saved = next((r for r in results if r.id == request.args.get("saved", type=int)), None)
+        if saved is None:
+            return None, None
+        text = f"Saved {describe(saved, kinds)}."
+        if saved.meet_id != meet.id:
+            return f"{text} Moved to {saved.meet or 'another meet'}.", None
+        return text, saved
+
+    def meet_view(
+        meet_id: int | None,
+        adding: bool = False,
+        editing: int | None = None,
+        form: result_form.ResultForm | None = None,
+    ) -> dict:
         """What the meet screen shows, read from Grist: the meet and its results by athlete.
         `adding` opens the Add result panel, with the form's choices for the athlete in
-        `?athlete=`; `?added=` there names a result just added, to confirm it."""
+        `?athlete=`; `?added=` there names a result just added, to confirm it. `editing` opens
+        the panel for that result instead (`form` as sent, else as Grist holds it), on its own
+        meet when `meet_id` is None; `gone` is set when it no longer exists. Closed, the panel
+        is replaced by what a save or delete said."""
         data = current_data()
-        meet = find_meet(meet_id, data.meets())
+        all_meets = data.meets()
         events, results = data.events(), data.results()
+        result = next((r for r in results if r.id == editing), None)
+        if editing is not None and meet_id is None:
+            meet_id = result and result.meet_id
+        meet = find_meet(meet_id or 0, all_meets)
+        kinds = {e.id: e.kind for e in events}
         wanted = request.args.get("athlete", type=int)
         view = {
             "meet": meet,
             "athletes": meets.by_athlete(meet.id, results, events),
             "adding": adding,
+            "editing": editing,
+            "gone": editing is not None and result is None,
             "wanted": wanted,
             "added": None,
+            "saved": None,
+            "notice": None,
         }
-        if not adding:
+        if not (adding or editing is not None):
+            view["notice"], view["saved"] = notice(meet, results, kinds)
             return view
         athletes = data.athletes()
-        selected = next((a for a in athletes if a.id == wanted), None)
-        added = request.args.get("added", type=int)
-        view.update(
-            everyone=athletes,
-            selected=selected,
-            event_groups=result_form.event_groups(
-                events, data.categories(), results, selected and selected.id
-            ),
-            hints={e.id: result_form.hint(e) for e in events},
-            kinds={e.id: e.kind for e in events},
-            added=selected
-            and next(
+        if editing is not None:
+            form = form or (result and result_form.ResultForm.of(result))
+            if form is None:
+                return view
+            selected = None
+            picker = result_form.parse_id(form.athlete)
+            view.update(
+                form=form,
+                meets=meets.newest_first(all_meets),
+                label=describe(result, kinds, place=False) if result else "",
+            )
+        else:
+            selected = next((a for a in athletes if a.id == wanted), None)
+            picker = selected and selected.id
+            added = request.args.get("added", type=int)
+            view["added"] = selected and next(
                 (
                     r
                     for r in meets.results_of(meet.id, results)
                     if r.id == added and r.athlete_id == selected.id
                 ),
                 None,
-            ),
+            )
+        view.update(
+            everyone=athletes,
+            selected=selected,
+            event_groups=result_form.event_groups(events, data.categories(), results, picker),
+            hints={e.id: result_form.hint(e) for e in events},
+            kinds=kinds,
         )
         return view
 
     def meet_page(view: dict, form=None, status=200, problem=None):
+        shown = {"form": result_form.ResultForm(), **view}
+        if form:
+            shown["form"] = form
         page = render_template(
             "meet.html",
-            **view,
-            form=form or result_form.ResultForm(),
+            **shown,
             problem=problem,
             hint=result_form.HINT,
             not_saved=errors.NOT_SAVED,
@@ -270,6 +324,91 @@ def create_app(
             app.logger.warning("Grist request failed (status %s, %s)", e.status, e.cause or "http")
             abort(502, errors.NOT_SAVED)
         return meet_page(view, form, status, problem)
+
+    def after_result(meet_id: int | None, athlete_id: int | None, **args):
+        """The meet a result was in, closed, saying what was done; Meets when there is no meet."""
+        if not meet_id:
+            return redirect(url_for("meet_list"), 303)
+        target = url_for("meet_detail", meet_id=meet_id, athlete=athlete_id or None, **args)
+        return redirect(target, 303)
+
+    def panel_again(meet_id: int | None, result_id: int, form=None, status=422, problem=None):
+        """The Edit result panel again, as sent or as Grist holds the result, with a message. If
+        the page cannot be read to show it, "Could not save…" is shown alone (with scripting,
+        app.js keeps the page as it was); a result gone meanwhile is said so."""
+        try:
+            view = meet_view(meet_id, editing=result_id, form=form)
+        except GristError as e:
+            app.logger.warning("Grist request failed (status %s, %s)", e.status, e.cause or "http")
+            abort(502, errors.NOT_SAVED)
+        if view["gone"]:
+            return after_result(meet_id, None, gone=1)
+        return meet_page(view, form, status, problem)
+
+    @app.get("/results/<int:result_id>/edit")
+    def edit_result(result_id: int):
+        """The result's own meet with the Edit result panel open: its own page without
+        scripting."""
+        view = meet_view(None, editing=result_id)
+        if view["gone"]:
+            abort(404)
+        return meet_page(view)
+
+    @app.post("/results/<int:result_id>/edit")
+    def update_result(result_id: int):
+        """Check and save an edited result, then close the panel on the meet it was opened on,
+        saying so; or show the panel again as sent. Only what was changed is sent, and only a
+        changed athlete, event or meet is read from Grist first, so the save is not kept
+        waiting. A failed Grist call keeps the form with "Could not save…", as Add result does;
+        a result that no longer exists is said so."""
+        data = current_data()
+        form = result_form.ResultForm.sent(request.form)
+        opened_on = request.form.get("was_meet", type=int)
+        status, writing = 422, False
+        try:
+            changes = form.changes(data.athletes, data.events, data.meets)
+            if changes is not None:
+                writing = True
+                if changes:
+                    data.update_result(result_id, changes)
+                return after_result(opened_on, int(form.athlete), saved=result_id)
+        except GristError as e:
+            app.logger.warning("Grist request failed (status %s, %s)", e.status, e.cause or "http")
+            status = 502
+            if writing:  # a failed write: was the result there to change?
+                try:
+                    if all(r.id != result_id for r in data.results()):
+                        return after_result(opened_on, None, gone=1)
+                except GristError:
+                    pass
+        problem = errors.NOT_SAVED if status == 502 else None
+        return panel_again(opened_on, result_id, form, status, problem)
+
+    @app.post("/results/<int:result_id>/delete")
+    def delete_result(result_id: int):
+        """Delete a result, then close the panel on its meet, saying what was deleted. Nothing is
+        read first: Grist takes the delete of a row that is already gone, so one deleted
+        elsewhere, or sent twice, is said as deleted too. If Grist could not be asked, the panel
+        shows again with "Could not save…"."""
+        data = current_data()
+        meet_id = request.form.get("meet", type=int)
+        athlete_id = request.form.get("athlete", type=int)
+        try:
+            data.delete_result(result_id)
+        except GristError as e:
+            app.logger.warning("Grist request failed (status %s, %s)", e.status, e.cause or "http")
+            page = panel_again(meet_id, result_id, None, 502, errors.NOT_SAVED)
+            if isinstance(page, tuple):  # shown again: at the address of the page, which loads
+                page += ({"HX-Replace-Url": url_for("edit_result", result_id=result_id)},)
+            return page
+        label = request.form.get("label", "").strip()[:LABEL_MOST]
+        return after_result(meet_id, athlete_id, deleted=label or 1)
+
+    @app.get("/results/<int:result_id>/delete")
+    def delete_address(result_id: int):
+        """The delete form's own address, from a failed delete sent without scripting: the edit
+        page."""
+        return redirect(url_for("edit_result", result_id=result_id), 303)
 
     @app.get("/health")
     def health():

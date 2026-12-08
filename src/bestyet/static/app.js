@@ -133,7 +133,8 @@
       switcher.parentElement.style.visibility = "";
     });
     // A form keeps what was typed: sending it again is the retry. If it did reach Grist, a new
-    // meet sent again is refused as a duplicate; a result sent again is added twice.
+    // meet sent again is refused as a duplicate, an edit or a delete sent again changes nothing
+    // more, and a new result sent again is added twice.
     if (sending(event.detail)) {
       var slot = saveFailedSlot(event.detail);
       if (slot) {
@@ -230,6 +231,9 @@
   // of the same opening: it stays set until the picker has the focus.
   var toggling = false;
   var sliding = false; // the panel has yet to slide up
+  // Set while Edit result's × or a save is being followed: the id of the row to give the focus
+  // back to once the panel is closed (the bar, if that row is gone).
+  var returning = null;
 
   document.addEventListener("htmx:beforeRequest", function (event) {
     done();
@@ -238,6 +242,8 @@
       slot.hidden = true;
     });
     var elt = event.detail.elt;
+    var back = elt.closest && elt.closest("[data-return]");
+    returning = back ? back.dataset.return : null;
     if (elt.matches && elt.matches("[data-add-toggle]")) {
       toggling = sliding = true;
     } else if (!(toggling && elt.matches && elt.matches(".chip, .pick"))) {
@@ -359,30 +365,40 @@
     typed = null;
   });
 
-  // Add result. A page with the panel open (from the bar, or after saving) moves the focus and
-  // shows the result just added in the room above the panel.
+  // Add result and Edit result. A page with the panel open (from the bar or a row, or after saving
+  // an Add) moves the focus and shows the result just added, or being edited, in the room above
+  // the panel. Closed, the focus goes to the row the panel was opened from, else the bar.
+  function focusBack() {
+    var back = (returning && document.getElementById(returning)) || document.getElementById("add-bar");
+    returning = null;
+    if (back) back.focus();
+  }
+
   document.addEventListener("htmx:afterSettle", function () {
     var panel = document.querySelector("[data-add-panel]");
     if (toggling) {
       if (panel) {
         if (sliding) panel.classList.add("opening");
         sliding = false;
-        // The event picker, else (nobody chosen) the athletes, else the ×.
+        // The event picker (Add), else the athlete dropdown (Edit), else (nobody chosen) the
+        // athletes, else the ×.
         var nobody = panel.querySelector(".chips") && !panel.querySelector('.chips [aria-current="true"]');
-        var first = [nobody ? null : "#event", ".switcher.collapsed select", ".chips a", ".close"]
+        var first = [nobody ? null : "#event, #athlete", ".switcher.collapsed select", ".chips a", ".close"]
           .map(function (selector) {
             return selector && panel.querySelector(selector);
           })
           .filter(Boolean)[0];
         first.focus();
-        toggling = first.id !== "event"; // else the athlete is yet to be chosen
+        toggling = !/^(event|athlete)$/.test(first.id); // else the athlete is yet to be chosen
       } else {
         toggling = false;
-        var bar = document.getElementById("add-bar");
-        if (bar) bar.focus();
+        focusBack();
       }
+    } else if (returning && !panel) {
+      focusBack(); // a saved or deleted result
     }
-    var row = document.querySelector(".just-added");
+    if (panel) returning = null;
+    var row = document.querySelector(".just-added, .editing");
     if (row && panel) {
       var room = panel.getBoundingClientRect().top;
       var box = row.getBoundingClientRect();
@@ -407,6 +423,26 @@
     var hint = document.getElementById("mark-hint");
     var option = select.options[select.selectedIndex];
     if (hint && option) hint.textContent = option.dataset.hint;
+  });
+
+  // Delete (Edit result) asks first: "Delete" gives its place to a red "Delete this result?", a
+  // plain submit button which this script leaves alone, and "Cancel", which swaps them back.
+  // Without this script the form's fold-out asks instead, so the page only switches to the buttons
+  // once it is here.
+  function ready() {
+    document.querySelectorAll(".delete-form").forEach(function (form) {
+      form.classList.add("tap");
+    });
+  }
+  ready();
+  document.addEventListener("htmx:afterSettle", ready);
+  document.addEventListener("click", function (event) {
+    var button = event.target.closest("[data-delete-ask], [data-delete-cancel]");
+    if (!button) return;
+    var asking = button.hasAttribute("data-delete-ask");
+    button.form.classList.toggle("armed", asking);
+    // the button tapped is gone: the keyboard moves to the one that took its place
+    button.form.querySelector(asking ? ".delete-confirm" : ".delete-tap").focus();
   });
 
   // Back from another site can restore the page as it was left.

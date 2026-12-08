@@ -4,7 +4,7 @@ Grist owns the logic: `Value`, `Date`, `IsPB` and `IsNewPB` on Results, `ResultC
 and `Best`, `BestMeet` and `BestDate` on the PB summary table are read as Grist computed them,
 never recalculated here. A cell Grist could not compute, or an empty one, reads as None.
 Writes send raw inputs only (a meet's name, date and location; a result's athlete, event, meet,
-mark and place), never a computed column.
+mark and place), never a computed column. A result can also be deleted.
 """
 
 import json
@@ -77,6 +77,9 @@ class PersonalBest:
     best_meet_id: int | None
     best_meet: str | None
     implement_key: str  # the cell exactly as Grist holds it: it groups on the untrimmed text
+
+
+RESULT_INPUTS = {"Athlete", "Event", "Meet", "Mark", "Place"}
 
 
 def _text(value: object) -> str | None:
@@ -170,6 +173,17 @@ class Data:
         if place is not None:
             fields["Place"] = place
         return self._client.add("Results", [fields])[0]
+
+    def update_result(self, result_id: int, fields: dict) -> None:
+        """Change a result's raw inputs: `fields` holds some of Athlete, Event, Meet, Mark and
+        Place (None empties it). A new Athlete makes Grist recompute Grade and Division, and a
+        new Event the Implement."""
+        if set(fields) - RESULT_INPUTS:
+            raise ValueError(f"Not a raw input of Results: {sorted(set(fields) - RESULT_INPUTS)}")
+        self._client.patch("Results", [{"id": result_id, "fields": fields}])
+
+    def delete_result(self, result_id: int) -> None:
+        self._client.delete("Results", [result_id])
 
     def results(self) -> list[Result]:
         self._lookups.invalidate()  # names as they are now, not as cached up to 30 s ago

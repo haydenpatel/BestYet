@@ -429,7 +429,7 @@ def test_focus_and_old_messages_are_handled_with_scripting(web):
         script = response.text
     # the athlete the switcher chooses on the way is part of opening
     assert 'elt.matches(".chip, .pick")' in script
-    assert 'toggling = first.id !== "event";' in script
+    assert "toggling = !/^(event|athlete)$/.test(first.id);" in script
     # the last result is not said again, nor kept beside a failure
     assert 'querySelectorAll("[data-announce]")' in script
     # a failed save is brought into view in the scrolling panel

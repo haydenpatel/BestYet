@@ -14,6 +14,7 @@ from bestyet.init_errors import explain
 NOT_FOUND = "That page does not exist."
 FAILED = "Something went wrong. Try again."
 NOT_SAVED = "Could not save. Check the connection and try again."
+GONE = "This result no longer exists."
 OTHER_SITE = "That form can only be sent from BestYet itself."
 KEPT_HEADERS = ("Allow", "Retry-After")  # a client needs these with 405, 429 and 503
 

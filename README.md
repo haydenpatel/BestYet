@@ -16,6 +16,7 @@ The goals for version 1 (see [Status and Limitations](#status-and-limitations) f
 - Personal bests per athlete, grouped as sprints, jumps and throws
 - Meets, newest first, with their results
 - Add a result from inside a meet: the meet is already chosen, and the last athlete is remembered
+- Tap a result to edit or delete it
 - Mobile first: big tap targets and a numeric keypad for marks
 - Grist holds all the data and the rules (PB logic, defaults), so the phone and the desktop view always agree
 - No database of its own: BestYet is stateless
@@ -111,7 +112,7 @@ Enable the git hooks once per clone with `git config core.hooksPath .githooks`. 
 
 BestYet 0.0.2 was a foundations release (the init script and the startup contract check); the app screens are being built. It works with Grist's REST API, so it is tied to the document layout described in [SPEC.md](SPEC.md).
 
-- Personal bests, the list of meets and each meet's results are the screens so far: after the startup contract check passes, `flask --app bestyet run` serves them, and `/health`. Meets can be added and edited, and results added from inside a meet; results are edited and deleted in Grist, where the meet picker lists the newest meet first and shows each meet's date (for example "[KLT] Club night · 19 Nov"). On a document set up before that, the app and `--check` suggest running `bestyet-init`.
+- Personal bests, the list of meets and each meet's results are the screens so far: after the startup contract check passes, `flask --app bestyet run` serves them, and `/health`. Meets can be added and edited, and results added from inside a meet, edited and deleted. In Grist, the meet picker lists the newest meet first and shows each meet's date (for example "[KLT] Club night · 19 Nov"); on a document set up before that, the app and `--check` suggest running `bestyet-init`.
 - No container image or compose file yet.
 - No login: never expose it to the internet (see [Privacy](#privacy)).
 - Grist's hosted service should work but is untested.

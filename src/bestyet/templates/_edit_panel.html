@@ -1,0 +1,75 @@
+{# Edit result: the panel for a result opened from its row, in the Add result panel's place (see
+   _add_result.html, which includes this). It is the same panel: opened and closed as pages of
+   their own, so without scripting the row and × are links; app.js slides it in, moves the focus
+   and closes it on Escape, and gives the focus back to the row. The form holds the fields as it
+   opened (was_*), so that only what was changed is sent. Saving closes the panel on this meet.
+   Delete asks first: with scripting "Delete" gives its place to a red "Delete this result?" and
+   "Cancel" (app.js); without, a fold-out holds the question and the button. "Delete" and "Cancel"
+   send nothing and the red one is a plain submit button, so no script stands between the
+   confirming tap and the form. #}
+{% set focus = focus_on(form, ["athlete", "event", "mark", "place", "meet"]) %}
+{% set errors = form.errors %}
+{% set back = "result-" ~ editing %}
+<section class="panel" id="add-panel" aria-labelledby="add-title" data-add-panel>
+  <div class="panel-head">
+    <h2 id="add-title">Edit result</h2>
+    <a class="close" href="{{ url_for('meet_detail', meet_id=meet.id, athlete=wanted) }}" hx-replace-url="true" data-add-toggle data-return="{{ back }}" aria-label="Close Edit result">×</a>
+  </div>
+  {# A save that failed: from the server, or put here by app.js with the page kept as it is. #}
+  <p class="problem" role="alert" data-save-failed="{{ not_saved }}"{% if not problem %} hidden{% endif %}>{{ problem or "" }}</p>
+  <form class="form" method="post" action="{{ url_for('update_result', result_id=editing) }}"
+        hx-replace-url="true" hx-disabled-elt="find button" hx-request='{"timeout": 20000}' data-return="{{ back }}">
+    {% for key, value in form.was.items() %}
+    <input type="hidden" name="was_{{ key }}" value="{{ value }}">
+    {% endfor %}
+    <div class="field">
+      <label for="athlete">Athlete</label>
+      {% set known = everyone|map(attribute="id")|map("string")|select("equalto", form.athlete)|list %}
+      <select id="athlete" name="athlete" required
+        {%- if errors.athlete %} aria-invalid="true" aria-describedby="athlete-error"{% endif %}
+        {%- if focus == "athlete" %} autofocus{% endif %}>
+        <option value=""{% if not known %} selected{% endif %} disabled>Choose an athlete</option>
+        {% for athlete in everyone %}
+        <option value="{{ athlete.id }}"{% if form.athlete == athlete.id|string %} selected{% endif %}>{{ athlete.name }}</option>
+        {% endfor %}
+      </select>
+      {% if errors.athlete %}<p class="field-error" id="athlete-error">{{ errors.athlete }}</p>{% endif %}
+    </div>
+    {{ event_field(form, event_groups, hints, hint, focus) }}
+    {{ mark_and_place(form, hints, hint, focus, "Save again to keep it.", false) }}
+    <div class="field">
+      <label for="meet">Meet</label>
+      {% set known = meets|map(attribute="id")|map("string")|select("equalto", form.meet)|list %}
+      <select id="meet" name="meet" required
+        {%- if errors.meet %} aria-invalid="true" aria-describedby="meet-error"{% endif %}
+        {%- if focus == "meet" %} autofocus{% endif %}>
+        <option value=""{% if not known %} selected{% endif %} disabled>Choose a meet</option>
+        {% for m in meets %}
+        <option value="{{ m.id }}"{% if form.meet == m.id|string %} selected{% endif %}>{{ [m.name, m.date and m.date|day(today)]|select|join(" · ") }}</option>
+        {% endfor %}
+      </select>
+      {% if errors.meet %}<p class="field-error" id="meet-error">{{ errors.meet }}</p>{% endif %}
+    </div>
+    <div class="actions">
+      <button class="button" type="submit">Save</button>
+    </div>
+  </form>
+  {# The buttons that are shown are the ones disabled while sending: the fold-out's (hidden with
+     scripting) or the confirm button and "Cancel" (hidden without). #}
+  <form class="delete-form" method="post" action="{{ url_for('delete_result', result_id=editing) }}"
+        hx-replace-url="true" hx-disabled-elt="find .delete-confirm, find .delete-cancel, find .delete-fold button" hx-request='{"timeout": 20000}' data-return="{{ back }}">
+    <input type="hidden" name="meet" value="{{ form.was.meet }}">
+    <input type="hidden" name="athlete" value="{{ form.was.athlete }}">
+    <input type="hidden" name="label" value="{{ label }}">
+    <details class="delete-fold">
+      <summary class="button secondary">Delete result</summary>
+      <p>Delete this result? This cannot be undone.</p>
+      <button class="button danger" type="submit">Delete</button>
+    </details>
+    <button class="button secondary delete-tap" type="button" data-delete-ask>Delete</button>
+    <div class="actions delete-ask">
+      <button class="button danger delete-confirm" type="submit">Delete this result?</button>
+      <button class="button secondary delete-cancel" type="button" data-delete-cancel>Cancel</button>
+    </div>
+  </form>
+</section>
