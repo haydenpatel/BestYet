@@ -1,4 +1,5 @@
 import dataclasses
+from datetime import date
 
 import pytest
 
@@ -74,6 +75,21 @@ def test_bad_url(url):
 def test_bad_port(port):
     with pytest.raises(ConfigError, match="PORT"):
         Config.from_env(env(PORT=port))
+
+
+def test_label_key_end_defaults_and_can_be_set():
+    assert Config.from_env(env()).label_key_end == date(2099, 12, 31)
+    assert Config.from_env(env(BESTYET_LABEL_KEY_END=" 2150-06-30 ")).label_key_end == date(
+        2150, 6, 30
+    )
+
+
+@pytest.mark.parametrize(
+    "value", ["2099-02-30", "31/12/2099", "20991231", "2099-12-31T00:00", "soon"]
+)
+def test_bad_label_key_end(value):
+    with pytest.raises(ConfigError, match="BESTYET_LABEL_KEY_END must be a date written as"):
+        Config.from_env(env(BESTYET_LABEL_KEY_END=value))
 
 
 def test_bad_tz():

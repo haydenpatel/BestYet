@@ -39,7 +39,7 @@ The goals for version 1 (see [Status and Limitations](#status-and-limitations) f
 | `--allow-existing-tables` | Add to a document that has tables of its own (a blank one made in Grist has an empty `Table1`; `--create` avoids this) | No | off: refused |
 | `-y`, `--yes` | Apply without asking | Without a terminal, unless `--dry-run` | off: asks |
 | `--dry-run` | Show the plan and change nothing | No | off |
-| `--check` | Read-only (uses `GRIST_DOC_ID`): list every difference from the schema contract, or say it matches; exits non-zero on any difference. A change that only affects display (the column a Ref shows) is listed as a suggestion and does not fail. The app runs the same check at startup | No | off |
+| `--check` | Read-only (uses `GRIST_DOC_ID`): list every difference from the schema contract, or say it matches; exits non-zero on any difference. A change that only affects display (the column a Ref shows, or the `Meets.Label` column Grist's meet picker shows) is listed as a suggestion and does not fail. The app runs the same check at startup | No | off |
 
 A result's implement weight is looked up by event, grade and division, with an exact match; no match leaves it blank. A division is a label you set (the script creates `Girls`, `Boys` and `Open`): each athlete has a default division, and a result can override it. The sample implements are Discus and Shot Put weights for Grades 7-15, Girls and Boys. Adjust them to your own rules in Grist, and add any others by hand in the Implements table.
 
@@ -65,6 +65,7 @@ The settings the init script and the app read, as environment variables:
 | `PORT` | Port the container will listen on (not yet used by `flask run`; see [Development](#development)) | No | `8585` |
 | `TZ` | Time zone, used for "today" | No | `UTC` |
 | `BESTYET_KEEP_COLUMNS` | Columns you changed on purpose, as `Table.Column` separated by commas (for example `Meets.ResultCount`): `bestyet-init` keeps their formula, trigger settings and shown column, and the check stops reporting them. Keeping a column means you accept its values as they are | No | none |
+| `BESTYET_LABEL_KEY_END` | The date (`YYYY-MM-DD`) that the sort key in Grist's meet picker counts down to. The key covers about 127 years before it. If you change it, run `bestyet-init` to update the formula | No | `2099-12-31` |
 
 A `.env` file is not required (real environment variables work and take precedence), but it is strongly recommended for local use: copy [`.env.example`](.env.example) to `.env` and fill it in.
 
@@ -110,7 +111,7 @@ Enable the git hooks once per clone with `git config core.hooksPath .githooks`. 
 
 BestYet 0.0.2 was a foundations release (the init script and the startup contract check); the app screens are being built. It works with Grist's REST API, so it is tied to the document layout described in [SPEC.md](SPEC.md).
 
-- Personal bests, the list of meets and each meet's results are the screens so far: after the startup contract check passes, `flask --app bestyet run` serves them, and `/health`. Meets can be added and edited, and results added from inside a meet; results are edited and deleted in Grist.
+- Personal bests, the list of meets and each meet's results are the screens so far: after the startup contract check passes, `flask --app bestyet run` serves them, and `/health`. Meets can be added and edited, and results added from inside a meet; results are edited and deleted in Grist, where the meet picker lists the newest meet first and shows each meet's date (for example "[KLT] Club night · 19 Nov"). On a document set up before that, the app and `--check` suggest running `bestyet-init`.
 - No container image or compose file yet.
 - No login: never expose it to the internet (see [Privacy](#privacy)).
 - Grist's hosted service should work but is untested.

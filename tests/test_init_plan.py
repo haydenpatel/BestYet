@@ -166,7 +166,7 @@ def test_each_kind_of_difference_is_planned_with_before_and_after():
     plan = existing(drifted_tables())
     assert changes(plan) == {
         ("Meets", "ResultCount", "formula"): (OLD_RESULT_COUNT, schema.RESULT_COUNT_FORMULA),
-        ("Results", "Meet", "shows"): ("Meets.Location", "Meets.Name"),
+        ("Results", "Event", "shows"): ("Events.Kind", "Events.Name"),
         ("Results", "Implement", "recalc"): (
             "when Event changes",
             "when Event or Division changes",
@@ -212,7 +212,7 @@ def test_trigger_settings_are_described(fields, before):
 
 def test_a_column_of_another_type_gets_no_changes():
     tables = drifted_tables()
-    tables["Results"]["Meet"]["type"] = "Text"
+    tables["Results"]["Event"]["type"] = "Text"
     tables["Meets"]["ResultCount"]["type"] = "Numeric"
     plan = existing(tables)
     assert changes(plan) == {
@@ -233,7 +233,7 @@ def test_a_wrong_kind_column_still_gets_its_shown_column_changed():
 
 def test_kept_columns_are_listed_not_changed():
     plan = existing(drifted_tables(), keep=["Meets.ResultCount", "Results.Implement", "Meets.Name"])
-    assert changes(plan) == {("Results", "Meet", "shows"): ("Meets.Location", "Meets.Name")}
+    assert changes(plan) == {("Results", "Event", "shows"): ("Events.Kind", "Events.Name")}
     assert plan.kept == ["Meets.ResultCount", "Results.Implement"]
 
 

@@ -17,7 +17,8 @@ meaning: ``recalc_when=0`` is "on new records or when a dependency changes",
 and ``recalc_deps`` lists the ids of the columns that trigger it.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import date
 
 
 @dataclass(frozen=True)
@@ -35,10 +36,11 @@ class Column:
     is_formula: bool = False  # True: regular formula column; False with a formula: trigger
     recalc_when: int | None = None
     recalc_deps: tuple[str, ...] | None = None
-    visible_col: str | None = None  # Ref columns: id of the target column shown (its name)
+    visible_col: str | None = None  # Ref columns: id of the target column shown
     label: str | None = None  # column label the init script sets; None: Grist uses the id
-    # True: a formula the app only displays and that feeds nothing it reads, so a differing
-    # formula is a suggestion, not a difference. False: BestYet relies on what it computes.
+    # True: a formula column for Grist's own display that feeds nothing BestYet reads, so a
+    # differing formula or a missing column is a suggestion, not a difference. False: BestYet
+    # relies on what it computes.
     display_only: bool = False
 
 
@@ -81,6 +83,40 @@ return $Value == best"""
 DATE_FORMULA = "$Meet.Date"
 
 RESULT_COUNT_FORMULA = "len(Results.lookupRecords(Meet=$id))"
+
+# What Grist's meet picker shows: a sort key, the name and the date. The key is the number of
+# days from the meet to a fixed end date (setting BESTYET_LABEL_KEY_END), in 3 base-36
+# characters, so the picker's A to Z order lists the newest first. It covers 36 ** 3 - 2 days
+# (about 127 years) back from the end date: an older meet gets "ZZY", a meet after the end date
+# "000"; an undated meet gets "ZZZ" and goes last. The year shows when it is not this year.
+DEFAULT_LABEL_KEY_END = date(2099, 12, 31)
+# The days are counted with date ordinals (plain integers). A text value in a Date cell counts as
+# undated: Grist raises InvalidTypedValue (a ValueError) when a formula reads it, and an empty
+# cell has no toordinal. `{end}` and `{ordinal}` are filled in by `label_formula`.
+_LABEL_FORMULA = """\
+try:
+  days = {ordinal} - $Date.toordinal()  # days to {end}
+except (AttributeError, ValueError):  # empty, or text in the Date cell
+  return "[ZZZ] %s" % $Name
+n = min(max(days, 0), 36 ** 3 - 2)
+key = ""
+for _ in range(3):
+  n, d = divmod(n, 36)
+  key = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"[d] + key
+day = "%d %s" % ($Date.day, $Date.strftime("%b"))
+if $Date.year != TODAY().year:
+  day += " %d" % $Date.year
+return "[%s] %s · %s" % (key, $Name, day)"""
+
+
+def label_formula(end: date = DEFAULT_LABEL_KEY_END) -> str:
+    """The Meets.Label formula with its key counted back from `end`."""
+    return _LABEL_FORMULA.replace("{ordinal}", str(end.toordinal())).replace(
+        "{end}", end.isoformat()
+    )
+
+
+LABEL_FORMULA = label_formula()
 
 IS_NEW_PB_FORMULA = """\
 latest = max((r.Date for r in Results.all if r.Date), default=None)
@@ -152,6 +188,7 @@ TABLES = (
             Column("Date", "Date"),
             Column("Location", "Text"),
             Column("ResultCount", "Int", formula=RESULT_COUNT_FORMULA, is_formula=True),
+            Column("Label", "Text", formula=LABEL_FORMULA, is_formula=True, display_only=True),
         ),
     ),
     Table(
@@ -168,7 +205,7 @@ TABLES = (
         (
             Column("Athlete", "Ref:Athletes", ref_table="Athletes", visible_col="Name"),
             Column("Event", "Ref:Events", ref_table="Events", visible_col="Name"),
-            Column("Meet", "Ref:Meets", ref_table="Meets", visible_col="Name"),
+            Column("Meet", "Ref:Meets", ref_table="Meets", visible_col="Label"),
             Column("Mark", "Text"),
             Column("Place", "Int"),
             Column(
@@ -326,6 +363,21 @@ DEMO_RESULTS = (
     ("Athlete C", "Long Jump", "Demo Meet 2", "4.52", 3),
     ("Athlete C", "100m", "Demo Meet 2", "14.02", 4),
 )
+
+
+def contract_tables(label_key_end: date = DEFAULT_LABEL_KEY_END) -> tuple[Table, ...]:
+    """`TABLES`, with the Meets.Label formula counted back from `label_key_end`."""
+    formula = label_formula(label_key_end)
+    return tuple(
+        replace(
+            t,
+            columns=tuple(
+                replace(c, formula=formula) if (t.id, c.id) == ("Meets", "Label") else c
+                for c in t.columns
+            ),
+        )
+        for t in TABLES
+    )
 
 
 def table(name: str) -> Table:

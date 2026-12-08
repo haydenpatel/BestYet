@@ -1,6 +1,7 @@
 """What the init script writes to Grist: the steps, seeds, demo data and the default table."""
 
 import json
+from datetime import date
 
 import httpx
 import pytest
@@ -124,15 +125,67 @@ def test_ref_columns_show_names(fresh):
     for table, col, target in [
         ("Results", "Athlete", "Athletes"),
         ("Results", "Event", "Events"),
-        ("Results", "Meet", "Meets"),
         ("Implements", "Event", "Events"),
     ]:
         assert fresh.tables[table][col]["visibleCol"] == fresh.refs[(target, "Name")]
     athlete = fresh.refs[("Results", "Athlete")]
     assert fresh.display[("Results", athlete)] == "$Athlete.Name"  # not just visibleCol
+    # The meet picker shows the label (key, name and date), so same-named meets differ.
+    assert fresh.tables["Results"]["Meet"]["visibleCol"] == fresh.refs[("Meets", "Label")]
+    assert fresh.display[("Results", fresh.refs[("Results", "Meet")])] == "$Meet.Label"
+    label = fresh.tables["Meets"]["Label"]
+    assert label["isFormula"] is True and label["formula"] == schema.LABEL_FORMULA
     summary = fresh.tables[schema.SUMMARY.id]
     assert summary["Athlete"]["visibleCol"] == fresh.refs[("Athletes", "Name")]
     assert summary["Event"]["visibleCol"] == fresh.refs[("Events", "Name")]
+
+
+def old_document():
+    """A document set up before the meet label: no Meets.Label, the picker shows Meets.Name."""
+    tables = full_tables()
+    del tables["Meets"]["Label"]
+    tables["Results"]["Meet"]["visibleCol"] = tables["Meets"]["Name"]["colRef"]
+    return full_fake(tables)
+
+
+def test_an_older_document_gets_the_label_and_the_picker_switches_after_confirming(
+    monkeypatch, capsys
+):
+    fake = old_document()
+    answers_from(monkeypatch, "y\n")
+    assert run(fake, yes=False) == 0
+    out = capsys.readouterr().out
+    assert "    - Results.Meet: show Meets.Label (now Meets.Name)\n" in out
+    assert fake.tables["Meets"]["Label"]["formula"] == schema.LABEL_FORMULA
+    assert fake.tables["Results"]["Meet"]["visibleCol"] == fake.refs[("Meets", "Label")]
+    assert fake.display[("Results", fake.refs[("Results", "Meet")])] == "$Meet.Label"
+    assert _matches(fake)
+
+
+def test_declining_leaves_an_older_document_as_it_is(monkeypatch, capsys):
+    fake = old_document()
+    answers_from(monkeypatch, "n\n")
+    assert run(fake, yes=False) == 0
+    assert fake.writes == [] and "Label" not in fake.tables["Meets"]
+
+
+def test_a_changed_key_end_setting_updates_the_label_formula(capsys):
+    fake = full_fake()
+    env = {**ENV, "BESTYET_LABEL_KEY_END": "2150-01-01"}
+    assert run(fake, env=env) == 0
+    assert "    - Meets.Label: change the formula\n" in capsys.readouterr().out
+    assert fake.tables["Meets"]["Label"]["formula"] == schema.label_formula(date(2150, 1, 1))
+    fake.writes.clear()
+    assert run(fake, env=env) == 0 and fake.writes == []
+
+
+def test_a_new_document_gets_the_label_formula_of_the_setting():
+    fake = FakeGrist()
+    assert run(fake, env={**ENV, "BESTYET_LABEL_KEY_END": "2150-01-01"}) == 0
+    assert (
+        f"{date(2150, 1, 1).toordinal()} - $Date.toordinal()"
+        in fake.tables["Meets"]["Label"]["formula"]
+    )
 
 
 def test_choices_and_the_default_division_label(fresh):
@@ -183,7 +236,7 @@ def test_partial_document_gets_only_the_missing_parts():
     tables["Athletes"]["Name"]["type"] = "Numeric"  # wrong type: left as is
     fake = full_fake(tables)
     assert run(fake) == 0
-    assert set(fake.tables["Meets"]) == {"Name", "Date", "Location", "ResultCount"}
+    assert set(fake.tables["Meets"]) == set(schema.required_columns("Meets"))
     assert fake.tables["Results"]["Mark"] == {"type": "Text"}
     assert fake.tables["Athletes"]["Name"]["type"] == "Numeric"
     assert len([w for w in fake.writes if w[0] == "POST"]) == 3
@@ -546,8 +599,8 @@ def test_a_confirmed_run_brings_an_existing_document_up_to_the_contract(monkeypa
     assert meets["ResultCount"]["formula"] == schema.RESULT_COUNT_FORMULA
     deps = results["Implement"]["recalcDeps"]
     assert deps == ["L", fake.refs[("Results", "Event")], fake.refs[("Results", "Division")]]
-    assert results["Meet"]["visibleCol"] == fake.refs[("Meets", "Name")]
-    assert fake.display[("Results", fake.refs[("Results", "Meet")])] == "$Meet.Name"
+    assert results["Event"]["visibleCol"] == fake.refs[("Events", "Name")]
+    assert fake.display[("Results", fake.refs[("Results", "Event")])] == "$Event.Name"
     assert _matches(fake)
     fake.writes.clear()
     assert run(fake) == 0 and fake.writes == []  # nothing left to change
@@ -596,7 +649,7 @@ def test_kept_columns_are_left_as_they_are(capsys):
         fake.tables["Meets"]["ResultCount"]["formula"] == tables["Meets"]["ResultCount"]["formula"]
     )
     assert "visibleCol" not in fake.tables["Results"]["Athlete"]
-    assert fake.tables["Results"]["Meet"]["visibleCol"] == fake.refs[("Meets", "Name")]
+    assert fake.tables["Results"]["Event"]["visibleCol"] == fake.refs[("Events", "Name")]
 
 
 def test_a_formula_and_a_trigger_change_in_one_table_both_apply():
