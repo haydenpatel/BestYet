@@ -5,6 +5,7 @@ No questions and no output: the plan is data that the output module prints and t
 
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import date
 
 from bestyet import schema
 from bestyet.check import drifts, has_page
@@ -119,6 +120,7 @@ def build_plan(
     demo_data: bool = False,
     seed_events: bool = False,
     keep: Collection[str] = (),
+    label_key_end: date = schema.DEFAULT_LABEL_KEY_END,
 ) -> Plan:
     """Diff the contract against `actual` (table id -> {column id: fields}): what to add, and
     what to change in existing contract columns (formulas, trigger settings, the column a Ref
@@ -129,13 +131,14 @@ def build_plan(
     `implements` the existing rows (None: no such table yet). Each seed adds only what it
     needs; `demo_data` adds its step last and the caller checks the tables are empty. Ids are
     matched ignoring case: a case-only difference is a conflict for the owner to fix in Grist.
+    The Meets.Label formula counts its key back from `label_key_end`.
     """
     plan = Plan()
     tables = {t.lower(): t for t in actual}
     formula_steps: list[Step] = []
     visible_steps: list[Step] = []
     change_steps: list[Step] = []
-    for table in schema.TABLES:
+    for table in schema.contract_tables(label_key_end):
         actual_id = tables.get(table.id.lower())
         if actual_id is None:
             plan.steps.append(CreateTable(table, tuple(c for c in table.columns if _is_plain(c))))

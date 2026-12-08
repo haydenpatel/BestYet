@@ -3,6 +3,7 @@
 {% block heading %}Meets{% endblock %}
 {% block action %}<a class="button small" href="{{ url_for('new_meet') }}" aria-label="New meet">+ New</a>{% endblock %}
 {% block body %}
+{% if tip %}<p class="note tip">{{ tip }}</p>{% endif %}
 {% if meets %}
 <ul class="card">
   {% for meet in meets %}

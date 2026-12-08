@@ -40,6 +40,7 @@ def results_col(name: str) -> schema.Column:
         ("Results.Implement", results_col("Implement")),
         ("Results.IsNewPB", results_col("IsNewPB")),
         ("Meets.ResultCount", schema.table("Meets").columns[3]),
+        ("Meets.Label", schema.table("Meets").columns[4]),
         ("Results_summary_Athlete_Event_Implement.Best", schema.SUMMARY.columns[0]),
         ("Results_summary_Athlete_Event_Implement.BestMeet", schema.SUMMARY.columns[1]),
         ("Results_summary_Athlete_Event_Implement.BestDate", schema.SUMMARY.columns[2]),
@@ -53,6 +54,7 @@ def test_formula_kinds():
     for name in ("Value", "Date", "IsPB", "IsNewPB"):
         assert results_col(name).is_formula
     assert schema.table("Meets").columns[3].is_formula
+    assert schema.table("Meets").columns[4].is_formula
     assert all(c.is_formula for c in schema.SUMMARY.columns)
     for name, deps in (
         ("Grade", ("Athlete",)),
@@ -223,6 +225,12 @@ def test_rec_not_used_in_formulas():
 
 def test_helpers():
     assert schema.table("Results").id == "Results"
-    assert schema.required_columns("Meets") == ("Name", "Date", "Location", "ResultCount")
+    assert schema.required_columns("Meets") == (
+        "Name",
+        "Date",
+        "Location",
+        "ResultCount",
+        "Label",
+    )
     with pytest.raises(KeyError):
         schema.table("results")

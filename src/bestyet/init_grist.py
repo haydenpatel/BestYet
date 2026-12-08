@@ -211,7 +211,7 @@ def run(
         print(f"warning: {warning}", file=out)
     if args.check:
         with _explaining(config, "document"), client_for(config.grist_doc_id) as client:
-            findings = check_document(client, config.keep_columns)
+            findings = check_document(client, config.keep_columns, config.label_key_end)
         if differences := findings.differences:
             print(format_differences(differences), file=out)
         else:
@@ -263,6 +263,7 @@ def run(
         seed_implements=args.seed_implements,
         demo_data=args.demo_data,
         seed_events=args.seed_events,
+        label_key_end=config.label_key_end,
     )
     if not _show_plan(plan, new_doc, args, out) or args.dry_run or not _confirm(args, out):
         return
@@ -343,6 +344,7 @@ def _set_up_existing(client: GristClient, config: Config, args: argparse.Namespa
         args.demo_data,
         args.seed_events,
         config.keep_columns,
+        config.label_key_end,
     )
     if not _show_plan(plan, None, args, out) or args.dry_run or not _confirm(args, out):
         _finish(plan, warnings, args, out)
