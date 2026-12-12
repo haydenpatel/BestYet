@@ -273,7 +273,8 @@
   });
 
   document.addEventListener("htmx:afterRequest", function (event) {
-    if (event.detail.xhr !== request) return;
+    // Before a whole page load (below), the bar and the dimming stay until the page is left.
+    if (event.detail.xhr !== request || outOfDate) return;
     done();
     // A new page, for screen readers: what it says it did (a result added), else its title.
     var said = document.querySelector("#page [data-announce]");
@@ -283,6 +284,27 @@
   // No answer at all, or none within htmx's timeout.
   document.addEventListener("htmx:sendError", failed);
   document.addEventListener("htmx:timeout", failed);
+
+  // After an update the server asks for a whole page load (HX-Redirect, assets.py). htmx would add
+  // a history entry for it, so where it would not have added one, the page is loaded here instead.
+  // The button of a form that was saved stays off until the page is left (keepIndicators).
+  var outOfDate = false; // set once the server has asked
+  document.addEventListener("htmx:beforeOnLoad", function (event) {
+    var path = event.detail.xhr.getResponseHeader("HX-Redirect");
+    if (!path) return;
+    outOfDate = true;
+    var back = sending(event.detail) && stepsBackTo(path) === 1; // as a saved form, below
+    var elt = event.detail.requestConfig.elt;
+    if (!back && !elt.closest('[hx-replace-url="true"]') && !samePlace(path)) return;
+    event.preventDefault();
+    event.detail.keepIndicators = true;
+    if (back) {
+      goingUp = true;
+      history.back();
+    } else {
+      location.replace(path);
+    }
+  });
 
   // A saved form that opens the page behind it (an edit opened from its meet) goes back to that
   // entry, which loads again (popstate, above), rather than adding a second copy of it.
@@ -317,10 +339,12 @@
 
   // No new history entry for loading the page already shown, nor for the first athlete chosen:
   // going Back to "nobody chosen" would only go on to the remembered athlete again.
-  document.addEventListener("htmx:beforeHistoryUpdate", function (event) {
-    var path = event.detail.history.path;
+  function samePlace(path) {
     var first = !location.search && path.indexOf(location.pathname + "?athlete=") === 0;
-    if (first || path === location.pathname + location.search) {
+    return first || path === location.pathname + location.search;
+  }
+  document.addEventListener("htmx:beforeHistoryUpdate", function (event) {
+    if (samePlace(event.detail.history.path)) {
       event.detail.history.type = "replace";
     }
     // A replaced entry keeps the pages behind it. One left behind keeps how far it was scrolled,
@@ -445,9 +469,11 @@
     button.form.querySelector(asking ? ".delete-confirm" : ".delete-tap").focus();
   });
 
-  // Back from another site can restore the page as it was left.
+  // Back from another site, or from a whole page load, can restore the page as it was left. One
+  // from before an update is loaded again.
   window.addEventListener("pageshow", function (event) {
     if (!event.persisted) return;
+    if (outOfDate) return location.reload();
     done();
     warn("");
     resetDropdown();

@@ -23,6 +23,7 @@ Let a parent or coach, from a phone:
 - Grist (full or core edition, REST API available) holds all data.
 - This app is a separate service. It calls Grist's REST API server-side.
 - Suggested stack: Python (FastAPI or Flask) with server-rendered templates and HTMX, plus a web app manifest and icons so it installs to a phone home screen. Avoid a heavy single-page-app framework.
+- Updates need nothing cleared by hand: static files have content-versioned addresses, and after an update an open page makes its next load a full one. A form is still sent and saved as usual, with its message shown on the page loaded after. Choosing an athlete in Add result does not reload, so what was typed is kept. Pages are sent with `Cache-Control: no-store`, so Back loads them from the server.
 
 ### Configuration (environment variables)
 

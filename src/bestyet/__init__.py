@@ -6,7 +6,7 @@ import click
 import httpx
 from flask import Flask, abort, redirect, render_template, request, url_for
 
-from bestyet import dates, errors, marks, meet_form, meets, pbs, result_form
+from bestyet import assets, dates, errors, marks, meet_form, meets, pbs, result_form
 from bestyet.check import (
     MEET_LABEL_SUGGESTION,
     MEET_LABEL_TIP,
@@ -75,6 +75,7 @@ def create_app(
     meet_tip = MEET_LABEL_TIP if MEET_LABEL_SUGGESTION in suggestions else None
     app.extensions["bestyet_data"] = Data(client)
     errors.register(app, config)
+    assets.register(app)
     app.add_template_filter(marks.format_value, "mark")
     app.add_template_filter(dates.display, "day")
     app.add_template_filter(meets.ordinal, "place")
