@@ -1,6 +1,6 @@
 """The Grist schema contract from SPEC.md, as plain data.
 
-The init script, ``--check`` and the app's startup check all read this module,
+The init script, ``--check`` and the app's document check all read this module,
 so there is one definition of the schema. It has no side effects and makes no
 Grist calls.
 

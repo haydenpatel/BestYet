@@ -47,6 +47,21 @@ def check(app):
     app.extensions["bestyet_monitor"].check()
 
 
+def health(app):
+    return app.test_client().get("/health").status_code
+
+
+def status_answer(code):
+    return lambda request: httpx.Response(code, json={"error": "no"})
+
+
+def time_out(request):
+    raise httpx.ReadTimeout("slow", request=request)
+
+
+TRANSIENT = [refuse, time_out, status_answer(429), status_answer(500), status_answer(503)]
+
+
 def assert_says_nothing_private(text):
     assert not any(secret in text for secret in (KEY, DOC, HOST, "Bearer", "Traceback"))
 
@@ -83,6 +98,7 @@ def test_unreachable_at_startup_the_app_starts_and_says_so(switch, caplog):
 def test_grist_failures_are_told_in_fixed_words(app, switch, caplog, answer, reason):
     switch.answer = answer
     check(app)
+    check(app)  # a passing error counts the second time
     health = app.test_client().get("/health")
     page = app.test_client().get("/meets")
     assert health.status_code == page.status_code == 503
@@ -125,7 +141,7 @@ def test_a_form_is_refused_and_nothing_is_written(app, switch, fake, path):
 
 
 def test_the_static_files_are_still_served(app, switch):
-    switch.answer = refuse
+    switch.answer = status_answer(401)
     check(app)
     response = app.test_client().get("/static/app.css")
     assert response.status_code == 200
@@ -178,7 +194,7 @@ def test_it_checks_again_by_itself(switch, monkeypatch):
 
 
 def test_a_request_does_not_wait_for_a_check_in_progress(app, switch):
-    switch.answer = refuse
+    switch.answer = status_answer(401)
     check(app)
     asked, release = threading.Event(), threading.Event()
 
@@ -200,3 +216,68 @@ def test_a_request_does_not_wait_for_a_check_in_progress(app, switch):
     finally:
         release.set()
         checking.join()
+
+
+@pytest.mark.parametrize("answer", TRANSIENT)
+def test_one_passing_failure_after_a_good_check_changes_nothing(app, switch, caplog, answer):
+    switch.answer = answer
+    check(app)
+    assert "Not shown unless the next check fails too." in caplog.text
+    assert_says_nothing_private(caplog.text)
+    switch.answer = None
+    assert health(app) == 200
+    assert app.test_client().get("/meets").status_code == 200
+
+
+@pytest.mark.parametrize("answer", TRANSIENT)
+def test_two_passing_failures_in_a_row_show_the_failure(app, switch, answer):
+    switch.answer = answer
+    check(app)
+    check(app)
+    assert health(app) == 503
+
+
+def test_a_good_check_between_two_failures_starts_the_count_again(app, switch):
+    for answer in (refuse, None, refuse):
+        switch.answer = answer
+        check(app)
+    assert health(app) == 200
+
+
+def test_once_failing_one_good_check_recovers_and_the_next_miss_is_let_pass(app, switch):
+    switch.answer = refuse
+    check(app)
+    check(app)
+    switch.answer = None
+    check(app)
+    assert health(app) == 200
+    switch.answer = refuse
+    check(app)
+    assert health(app) == 200
+
+
+@pytest.mark.parametrize("code", [401, 403, 404])
+def test_other_failures_show_at_once(app, switch, code):
+    switch.answer = status_answer(code)
+    check(app)
+    assert health(app) == 503
+
+
+def test_a_contract_failure_shows_at_once_after_a_miss(app, switch, fake):
+    switch.answer = refuse
+    check(app)
+    switch.answer = None
+    del fake.tables["Results"]["Mark"]
+    check(app)
+    assert health(app) == 503
+
+
+def test_an_unexpected_error_logs_where_it_was_raised_without_its_message(app, switch, caplog):
+    def explode(request):
+        raise RuntimeError(f"{KEY} {DOC} {HOST}")
+
+    switch.answer = explode
+    check(app)
+    assert health(app) == 503
+    assert "RuntimeError raised at:" in caplog.text and "in explode" in caplog.text
+    assert not any(secret in caplog.text for secret in (KEY, DOC, HOST))

@@ -52,7 +52,7 @@ docker run --rm -e GRIST_URL -e GRIST_API_KEY <your-bestyet-image> bestyet-init 
 
 Then run the app.
 
-If the document fails the check or Grist can't be reached, the app still starts: every page says what is wrong and what to do, and it recovers within about a minute of the fix, with no restart. For monitoring, `/health` returns 200 `{"status": "ok"}`, or 503 with `"status": "error"` and a `reason`.
+If the document fails the check or Grist can't be reached, the app still starts: every page says what is wrong and what to do (while running, a passing Grist error has to fail two checks in a row first), and it recovers within about a minute of the fix, with no restart. For monitoring, `/health` returns 200 `{"status": "ok"}`, or 503 with `"status": "error"` and a `reason`.
 
 BestYet has no login: read [Privacy](#privacy) before you run it.
 

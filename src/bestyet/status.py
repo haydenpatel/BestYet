@@ -3,12 +3,16 @@
 While it cannot, the app shows what is wrong instead of its pages, and `/health` says so. Only one
 thread checks, so requests never wait for a check: they read what the last one found.
 
+After a good check, one check that fails for a reason that may pass by itself (`transient`) changes
+nothing: it takes two in a row. Any other failure counts at once, and one good check recovers.
+
 What is wrong is told in fixed words, with the check's own findings (table and column names): never
 the API key, the document id, the server's address or what Grist replied.
 """
 
 import logging
 import threading
+import traceback
 from dataclasses import dataclass
 
 import httpx
@@ -61,6 +65,11 @@ def grist_problem(e: GristError) -> Problem:
     return Problem(f"Grist reported an error (HTTP {e.status}).", "Check Grist.")
 
 
+def transient(e: GristError) -> bool:
+    """Whether it may pass by itself: no answer (a timeout included), 429 or a server error."""
+    return e.status in (0, 429) or e.status >= 500
+
+
 class Monitor:
     """`problem` is None while the document can be used; `suggestions` are the last check's."""
 
@@ -73,11 +82,12 @@ class Monitor:
         self._logger = logger
         self._transport = transport
         self._stopped = threading.Event()
+        self._may_miss = False  # True after a good check: one transient failure is let pass
 
     def check(self) -> None:
         """Check the document (read only, as `bestyet-init --check` does) and keep what was
         found. Logs what changed, and never raises."""
-        config, failure = self._config, ""
+        config, failure, passing = self._config, "", False
         try:
             # The check may wait as long as the init script; requests give up sooner.
             with GristClient(
@@ -94,10 +104,18 @@ class Monitor:
         except GristError as e:
             suggestions, problem = self.suggestions, grist_problem(e)
             failure = f"{problem.reason} (status {e.status}, {e.cause or 'http'})"
+            passing = transient(e)
         except Exception as e:  # noqa: BLE001 - the thread must go on checking
             suggestions = self.suggestions
             problem = Problem("BestYet could not check the Grist document.", "See the app log.")
-            failure = f"{problem.what} ({type(e).__name__})"
+            # Where it was raised, without its message, which could hold reply data.
+            where = "".join(traceback.format_tb(e.__traceback__))
+            failure = f"{problem.what} {type(e).__name__} raised at:\n{where}"
+        if passing and self._may_miss:
+            self._may_miss = False
+            self._logger.warning("%s Not shown unless the next check fails too.", failure)
+            return
+        self._may_miss = problem is None
         if problem != self.problem:
             self._logger.warning(failure or "The Grist document can be used again.")
         if suggestions and suggestions != self.suggestions:  # they do not stop the app
