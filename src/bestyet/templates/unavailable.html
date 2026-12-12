@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{# Shown instead of every page while the Grist document cannot be used (status.py): first what
+   anyone needs to know, then what is wrong, for whoever looks after BestYet. #}
+{% block title %}Not available - BestYet{% endblock %}
+{% block heading %}BestYet isn’t working right now{% endblock %}
+{% block body %}
+{% if sent %}<p class="problem" role="alert">Not saved.</p>{% endif %}
+<p>It will come back by itself once it’s fixed.</p>
+<section class="admins" aria-labelledby="admins">
+  <h2 id="admins">For admins</h2>
+  <p>{{ problem.statement|code }}</p>
+  {% if problem.differences %}
+  <ul>
+    {% for difference in problem.differences %}<li>{{ difference|code }}</li>{% endfor %}
+  </ul>
+  {% endif %}
+  <p>{{ problem.todo|code }}</p>
+  <p>BestYet checks again every minute.</p>
+</section>
+{% endblock %}

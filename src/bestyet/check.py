@@ -1,7 +1,8 @@
 """Contract check: compare a Grist document with ``schema`` and report every difference.
 
-Read-only. Used by ``bestyet-init --check`` and by the app at startup, so both judge the same
-things. Findings are plain sentences that name the table, column or page, in two kinds:
+Read-only. Used by ``bestyet-init --check`` and by the app (at startup, then every minute), so
+both judge the same things. Findings are plain sentences that name the table, column or page, in
+two kinds:
 
 - differences, which fail the check: anything that would make BestYet show wrong data (a
   missing table or column, a wrong type, a formula or trigger setting that differs, ...). One

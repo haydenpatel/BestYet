@@ -40,7 +40,7 @@ The goals for version 1 (see [Status and Limitations](#status-and-limitations) f
 | `--allow-existing-tables` | Add to a document that has tables of its own (a blank one made in Grist has an empty `Table1`; `--create` avoids this) | No | off: refused |
 | `-y`, `--yes` | Apply without asking | Without a terminal, unless `--dry-run` | off: asks |
 | `--dry-run` | Show the plan and change nothing | No | off |
-| `--check` | Read-only (uses `GRIST_DOC_ID`): list every difference from the schema contract, or say it matches; exits non-zero on any difference. A change that only affects display (the column a Ref shows, or the `Meets.Label` column Grist's meet picker shows) is listed as a suggestion and does not fail. The app runs the same check at startup | No | off |
+| `--check` | Read-only (uses `GRIST_DOC_ID`): list every difference from the schema contract, or say it matches; exits non-zero on any difference. A change that only affects display (the column a Ref shows, or the `Meets.Label` column Grist's meet picker shows) is listed as a suggestion and does not fail. The app runs the same check at startup and then every minute | No | off |
 
 A result's implement weight is looked up by event, grade and division, with an exact match; no match leaves it blank. A division is a label you set (the script creates `Girls`, `Boys` and `Open`): each athlete has a default division, and a result can override it. The sample implements are Discus and Shot Put weights for Grades 7-15, Girls and Boys. Adjust them to your own rules in Grist, and add any others by hand in the Implements table.
 
@@ -51,6 +51,8 @@ docker run --rm -e GRIST_URL -e GRIST_API_KEY <your-bestyet-image> bestyet-init 
 ```
 
 Then run the app.
+
+If the document fails the check or Grist can't be reached, the app still starts: every page says what is wrong and what to do (while running, a passing Grist error has to fail two checks in a row first), and it recovers within about a minute of the fix, with no restart. For monitoring, `/health` returns 200 `{"status": "ok"}`, or 503 with `"status": "error"` and a `reason`.
 
 BestYet has no login: read [Privacy](#privacy) before you run it.
 
@@ -112,7 +114,7 @@ Enable the git hooks once per clone with `git config core.hooksPath .githooks`. 
 
 BestYet 0.0.2 was a foundations release (the init script and the startup contract check); the app screens are being built. It works with Grist's REST API, so it is tied to the document layout described in [SPEC.md](SPEC.md).
 
-- Personal bests, the list of meets and each meet's results are the screens so far: after the startup contract check passes, `flask --app bestyet run` serves them, and `/health`. Meets can be added and edited, and results added from inside a meet, edited and deleted. In Grist, the meet picker lists the newest meet first and shows each meet's date (for example "[KLT] Club night · 19 Nov"); on a document set up before that, the app and `--check` suggest running `bestyet-init`.
+- Personal bests, the list of meets and each meet's results are the screens so far: `flask --app bestyet run` serves them, and `/health`. Meets can be added and edited, and results added from inside a meet, edited and deleted. In Grist, the meet picker lists the newest meet first and shows each meet's date (for example "[KLT] Club night · 19 Nov"); on a document set up before that, the app and `--check` suggest running `bestyet-init`.
 - No container image or compose file yet.
 - No login: never expose it to the internet (see [Privacy](#privacy)).
 - Grist's hosted service should work but is untested.

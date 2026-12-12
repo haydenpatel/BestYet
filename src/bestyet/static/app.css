@@ -12,6 +12,7 @@
   --tab-active: var(--accent); /* label of the current tab */
   --error: var(--accent); /* text of a form message */
   --danger: #b3261e; /* Delete, once asked: white text on it is over 4.5:1 */
+  --code-bg: #efe7e2;
   /* Gold, for the New PB badge. */
   --badge-bg: #f2b705;
   --badge-text: #241a00;
@@ -33,6 +34,7 @@
     --tab-active: var(--text);
     --error: #ff8a70; /* the accent is too dim for text here */
     --danger: #c9372e;
+    --code-bg: #3b3b3b;
     --badge-bg: #f6c744;
     --badge-text: #241a00;
   }
@@ -66,7 +68,7 @@ header, main {
 
 header { padding-top: max(16px, env(safe-area-inset-top)); }
 main { flex: 1; padding-bottom: 24px; }
-h1 { margin: 0; font-size: 1.5rem; line-height: 1.2; }
+h1 { margin: 0; font-size: 1.5rem; line-height: 1.2; text-wrap: balance; }
 
 /* The heading, with a page's own button (+ New on Meets) on its right. */
 .title { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 12px; }
@@ -200,6 +202,33 @@ header .meet-detail { margin: -8px 0 12px; }
   border-radius: 12px;
 }
 .problem a { color: inherit; }
+/* What is wrong, on the page shown instead of the app: for admins, so set apart and quieter. */
+.admins {
+  margin-top: 32px;
+  padding: 12px 16px;
+  border: 1px solid var(--outline);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.admins h2 {
+  margin: 0;
+  font-size: inherit;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.admins p, .admins ul { margin: 8px 0 0; }
+.admins ul { padding-left: 20px; }
+/* A command or setting name. */
+code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--code-bg);
+  color: var(--text);
+  font: 0.9em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: nowrap;
+}
 
 /* Add result: a bar over the tabs, and the panel it opens above it, over the results. The panel
    scrolls within itself when it is taller than the room above the bar. Mark and place share a
