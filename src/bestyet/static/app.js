@@ -127,7 +127,7 @@
   }
 
   // `refused`: the server took nothing of a sent form, as it cannot use the Grist document.
-  var REFUSED = "Not saved: BestYet isn't working right now. Try again later.";
+  var REFUSED = "Not saved: BestYet isn't working right now.";
   function failed(event, refused) {
     resetDropdown();
     // _switcher.js hides what holds the chips on the way to the remembered athlete

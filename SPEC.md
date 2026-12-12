@@ -41,7 +41,7 @@ Let a parent or coach, from a phone:
 
 ## Grist data model (the contract)
 
-Table and column ids are case sensitive. At startup and then every minute, read the schema from `GET /api/docs/{doc}/tables` and `.../columns`, and fail loudly with a clear message (see "When the document cannot be used") on anything that would make BestYet show wrongly calculated data: a missing table or column, a wrong type, or a formula or trigger setting that differs from the contract. The message ends with the same hint as `--check`: run `bestyet-init`, or fix in Grist what it does not change. A display-only difference (the column a Ref shows, or a column marked display-only in the contract that is missing or has another formula) is a suggestion: logged, it does not stop the app.
+Table and column ids are case sensitive. At startup and then every minute, read the schema from `GET /api/docs/{doc}/tables` and `.../columns`, and fail loudly with a clear message (see "When the document cannot be used") on anything that would make BestYet show wrongly calculated data: a missing table or column, a wrong type, or a formula or trigger setting that differs from the contract. Like `--check`, the message says to run `bestyet-init`, or to fix in Grist what it does not change. A display-only difference (the column a Ref shows, or a column marked display-only in the contract that is missing or has another formula) is a suggestion: logged, it does not stop the app.
 
 ### Athletes
 - `Name` (Text)

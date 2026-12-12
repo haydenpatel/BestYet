@@ -501,6 +501,9 @@ def test_the_check_waits_15_s_a_call_and_requests_5_s(monkeypatch):
     assert app.extensions["bestyet_data"]._client._http.timeout == httpx.Timeout(5.0)
 
 
+NOT_SET_UP = "The Grist document isn't set up the way BestYet needs."
+
+
 def failing(fake, caplog):
     """The reason `/health` gives and the log, for a document that fails the check."""
     app = create_app(CONFIG, transport=fake.transport)
@@ -517,7 +520,7 @@ def test_app_shows_a_mismatch_instead_of_the_app(caplog):
     fake = initialised()
     del fake.tables["Results"]["Mark"]
     reason, page, logged = failing(fake, caplog)
-    assert reason == f"The Grist document does not match BestYet (1 difference). {FIX_HINT}"
+    assert reason == f"{NOT_SET_UP} To fix it, run bestyet-init."
     assert "Results: column &#39;Mark&#39; is missing" in page
     assert "Results: column 'Mark' is missing" in logged
 
@@ -528,7 +531,7 @@ def test_app_points_to_the_init_script_without_the_summary_table(caplog):
     fake.views.clear()  # with the page there, the summary table needs a fix in Grist
     reason, page, _ = failing(fake, caplog)
     assert f"table &#39;{schema.SUMMARY.id}&#39; is missing" in page
-    assert reason.endswith(FIX_HINT)
+    assert reason == f"{NOT_SET_UP} To fix it, run bestyet-init."
 
 
 def test_app_says_which_differences_to_fix_in_grist(caplog):
@@ -536,7 +539,7 @@ def test_app_says_which_differences_to_fix_in_grist(caplog):
     fake.tables["Events"]["Kind"]["type"] = "Text"
     reason, page, _ = failing(fake, caplog)
     assert "Events.Kind has type Text, contract says Choice (fix in Grist)" in page
-    assert reason.endswith("bestyet-init does not change these: fix them in Grist.")
+    assert reason == f"{NOT_SET_UP} To fix it, edit the document in Grist."
 
 
 def test_app_starts_with_suggestions_and_logs_them(caplog):
@@ -592,7 +595,7 @@ def test_app_shows_a_different_formula(caplog):
     fake.tables["Results"]["IsPB"]["formula"] = "True"
     reason, page, _ = failing(fake, caplog)
     assert "Results.IsPB has a different formula from the contract" in page
-    assert reason.endswith(FIX_HINT)
+    assert reason == f"{NOT_SET_UP} To fix it, run bestyet-init."
 
 
 def test_app_logs_nothing_for_a_kept_column(caplog):

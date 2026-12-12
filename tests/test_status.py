@@ -8,6 +8,7 @@ from app_fixtures import CONFIG
 from fake_grist import DOC, KEY
 
 from bestyet import create_app, status
+from bestyet.check import IN_GRIST
 
 HOST = "grist.example.test"
 NOT_SAVED = "BestYet-Not-Saved"
@@ -74,7 +75,7 @@ def test_unreachable_at_startup_the_app_starts_and_says_so(switch, caplog):
     assert health.status_code == 503
     assert health.json == {
         "status": "error",
-        "reason": "BestYet can't reach Grist. Check that Grist is running, and GRIST_URL.",
+        "reason": "BestYet can't reach Grist. Check that Grist is running and GRIST_URL is right.",
     }
     page = web.get("/")
     assert page.status_code == 503 and "BestYet can&#39;t reach Grist." in page.text
@@ -116,8 +117,8 @@ def test_every_page_says_what_is_wrong_and_reads_nothing(app, switch, fake, path
     calls = switch.calls
     response = app.test_client().get(path)
     assert response.status_code == 503
-    assert "does not match BestYet" in response.text
-    assert "run <code>bestyet-init</code>" in response.text
+    assert "needs - 1 difference:" in response.text
+    assert "To fix it, run <code>bestyet-init</code>." in response.text
     assert "Not saved." not in response.text
     assert NOT_SAVED not in response.headers
     assert switch.calls == calls  # no request waits on Grist
@@ -302,10 +303,59 @@ def test_names_are_code_on_the_page_only(app, fake, caplog):
     del fake.tables["Results"]["Mark"]
     check(app)
     reason = app.test_client().get("/health").json["reason"]
-    assert "run bestyet-init:" in reason
+    assert reason.endswith("needs. To fix it, run bestyet-init.")
     for text in (reason, caplog.text):
         assert "`" not in text and "<code>" not in text
 
 
 def test_text_is_escaped_before_names_are_marked():
     assert status.as_code("<b> GRIST_URL") == "&lt;b&gt; <code>GRIST_URL</code>"
+
+
+AUTO, MANUAL = "Results: column 'Mark' is missing", "Events.Kind has type Text" + IN_GRIST
+
+
+@pytest.mark.parametrize(
+    "differences, count, todo, unlisted",
+    [
+        (
+            [AUTO],
+            "1 difference",
+            "To fix it, run bestyet-init.",
+            "To fix it, run bestyet-init.",
+        ),
+        (
+            [AUTO, AUTO],
+            "2 differences",
+            "To fix them, run bestyet-init.",
+            "To fix it, run bestyet-init.",
+        ),
+        (
+            [MANUAL],
+            "1 difference",
+            "To fix it, edit the document in Grist.",
+            "To fix it, edit the document in Grist.",
+        ),
+        (
+            [MANUAL, MANUAL],
+            "2 differences",
+            "To fix them, edit the document in Grist.",
+            "To fix it, edit the document in Grist.",
+        ),
+        (
+            [AUTO, MANUAL],
+            "2 differences",
+            (
+                "For the ones marked (fix in Grist), edit the document in Grist. "
+                "For the others, run bestyet-init."
+            ),
+            "To fix it, run bestyet-init and edit the document in Grist.",
+        ),
+    ],
+)
+def test_the_wording_agrees_with_the_findings(differences, count, todo, unlisted):
+    problem = status.contract_problem(differences)
+    what = "The Grist document isn't set up the way BestYet needs"
+    assert problem.statement == f"{what} - {count}:"
+    assert problem.todo == todo
+    assert problem.reason == f"{what}. {unlisted}"

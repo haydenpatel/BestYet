@@ -4,11 +4,11 @@
 {% block title %}Not available - BestYet{% endblock %}
 {% block heading %}BestYet isn’t working right now{% endblock %}
 {% block body %}
-{% if sent %}<p class="problem" role="alert">Not saved. Send it again once BestYet is back.</p>{% endif %}
-<p>It will come back by itself once it’s fixed. Try again later, or tell whoever looks after it.</p>
+{% if sent %}<p class="problem" role="alert">Not saved.</p>{% endif %}
+<p>It will come back by itself once it’s fixed.</p>
 <section class="admins" aria-labelledby="admins">
   <h2 id="admins">For admins</h2>
-  <p>{{ problem.what|code }}</p>
+  <p>{{ problem.statement|code }}</p>
   {% if problem.differences %}
   <ul>
     {% for difference in problem.differences %}<li>{{ difference|code }}</li>{% endfor %}

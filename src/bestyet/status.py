@@ -20,8 +20,8 @@ import httpx
 from markupsafe import Markup, escape
 
 from bestyet.check import (
+    IN_GRIST,
     ContractError,
-    fix_hint,
     format_differences,
     format_suggestions,
     require_contract,
@@ -45,17 +45,39 @@ class Problem:
     what: str  # what is wrong
     todo: str  # what to do about it
     differences: tuple[str, ...] = ()  # the contract check's findings
+    unlisted_todo: str = ""  # `todo` where it cannot refer to the list of findings
+
+    @property
+    def statement(self) -> str:
+        """`what` as the page says it: running into the list of findings, if there is one."""
+        if not (count := len(self.differences)):
+            return self.what
+        noun = "difference" if count == 1 else "differences"
+        return f"{self.what.removesuffix('.')} - {count} {noun}:"
 
     @property
     def reason(self) -> str:
         """For `/health`: without the findings, which the page and the log list."""
-        return f"{self.what} {self.todo}"
+        return f"{self.what} {self.unlisted_todo or self.todo}"
 
 
 def contract_problem(differences: list[str]) -> Problem:
-    noun = "difference" if len(differences) == 1 else "differences"
-    what = f"The Grist document does not match BestYet ({len(differences)} {noun})."
-    return Problem(what, fix_hint(differences), tuple(differences))
+    manual = sum(d.endswith(IN_GRIST) for d in differences)  # bestyet-init does not change these
+    them = "it" if len(differences) == 1 else "them"
+    if not manual:
+        todo = f"To fix {them}, run bestyet-init."
+        unlisted = "To fix it, run bestyet-init."
+    elif manual == len(differences):
+        todo = f"To fix {them}, edit the document in Grist."
+        unlisted = "To fix it, edit the document in Grist."
+    else:
+        todo = (
+            f"For the ones marked{IN_GRIST}, edit the document in Grist. "
+            "For the others, run bestyet-init."
+        )
+        unlisted = "To fix it, run bestyet-init and edit the document in Grist."
+    what = "The Grist document isn't set up the way BestYet needs."
+    return Problem(what, todo, tuple(differences), unlisted)
 
 
 def grist_problem(e: GristError) -> Problem:
@@ -71,7 +93,9 @@ def grist_problem(e: GristError) -> Problem:
     if e.cause in ("redirect", "invalid_json"):
         return Problem("Grist did not answer as expected.", "Check GRIST_URL.")
     if e.status == 0:
-        return Problem("BestYet can't reach Grist.", "Check that Grist is running, and GRIST_URL.")
+        return Problem(
+            "BestYet can't reach Grist.", "Check that Grist is running and GRIST_URL is right."
+        )
     return Problem(f"Grist reported an error (HTTP {e.status}).", "Check Grist.")
 
 
