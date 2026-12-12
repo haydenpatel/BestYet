@@ -126,7 +126,9 @@
     return panel && panel.querySelector("[data-save-failed]");
   }
 
-  function failed(event) {
+  // `refused`: the server took nothing of a sent form, as it cannot use the Grist document.
+  var REFUSED = "Not saved: BestYet can't use the Grist document right now. Try again in a minute.";
+  function failed(event, refused) {
     resetDropdown();
     // _switcher.js hides what holds the chips on the way to the remembered athlete
     document.querySelectorAll(".switcher").forEach(function (switcher) {
@@ -139,11 +141,13 @@
       var slot = saveFailedSlot(event.detail);
       if (slot) {
         slot.textContent = slot.dataset.saveFailed; // the server's own wording
+        if (refused) slot.textContent = REFUSED;
         slot.hidden = false;
         slot.scrollIntoView({ block: "nearest" }); // the panel scrolls: Save may have hidden it
         return;
       }
-      warn("Could not save. Check the connection and try again.");
+      if (refused) warn(REFUSED);
+      else warn("Could not save. Check the connection and try again.");
       return;
     }
     warn(
@@ -322,6 +326,13 @@
       event.detail.shouldSwap = false;
       goingUp = true;
       history.back();
+      return;
+    }
+    // A form refused while the Grist document cannot be used keeps the page, so nothing typed is
+    // lost. Only the refusal of the form itself says so, not a page loaded after a save.
+    if (sending(event.detail) && event.detail.xhr.getResponseHeader("BestYet-Not-Saved")) {
+      event.detail.shouldSwap = false;
+      failed(event, true);
       return;
     }
     // Add result keeps the page as it is when Grist could not save, so nothing typed is lost.

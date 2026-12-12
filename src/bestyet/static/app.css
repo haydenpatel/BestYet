@@ -200,6 +200,8 @@ header .meet-detail { margin: -8px 0 12px; }
   border-radius: 12px;
 }
 .problem a { color: inherit; }
+/* The document check's findings, on the page shown instead of the app. */
+.differences { margin: 0 0 16px; padding-left: 20px; }
 
 /* Add result: a bar over the tabs, and the panel it opens above it, over the results. The panel
    scrolls within itself when it is taller than the room above the bar. Mark and place share a

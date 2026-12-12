@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{# Shown instead of every page while the Grist document cannot be used (status.py). #}
+{% block title %}Not available - BestYet{% endblock %}
+{% block body %}
+{% if sent %}<p class="problem" role="alert">Nothing was saved.</p>{% endif %}
+<p class="problem">{{ problem.what }}</p>
+{% if problem.differences %}
+<ul class="differences">
+  {% for difference in problem.differences %}<li>{{ difference }}</li>{% endfor %}
+</ul>
+{% endif %}
+<p>{{ problem.todo }}</p>
+<p class="note">BestYet checks again every minute.</p>
+{% endblock %}

@@ -41,7 +41,7 @@ Let a parent or coach, from a phone:
 
 ## Grist data model (the contract)
 
-Table and column ids are case sensitive. At startup, read the schema from `GET /api/docs/{doc}/tables` and `.../columns`, and fail loudly with a clear message on anything that would make BestYet show wrongly calculated data: a missing table or column, a wrong type, or a formula or trigger setting that differs from the contract. The app's message ends with the same hint as `--check`: run `bestyet-init`, or fix in Grist what it does not change. A display-only difference (the column a Ref shows, or a column marked display-only in the contract that is missing or has another formula) is a suggestion: logged at startup, it does not stop the app.
+Table and column ids are case sensitive. At startup and then every minute, read the schema from `GET /api/docs/{doc}/tables` and `.../columns`, and fail loudly with a clear message (see "When the document cannot be used") on anything that would make BestYet show wrongly calculated data: a missing table or column, a wrong type, or a formula or trigger setting that differs from the contract. The message ends with the same hint as `--check`: run `bestyet-init`, or fix in Grist what it does not change. A display-only difference (the column a Ref shows, or a column marked display-only in the contract that is missing or has another formula) is a suggestion: logged, it does not stop the app.
 
 ### Athletes
 - `Name` (Text)
@@ -95,7 +95,7 @@ Grist keeps a summary table only while a view section uses it. The contract ther
 ### Ref columns show names
 `Results.Athlete`, `Results.Event` and `Implements.Event` show the target's `Name`, not the row id (Grist `visibleCol`), and so do the summary table's Athlete, Event and `BestMeet` columns. `Results.Meet` shows `Meets.Label`, so meets with the same name can be told apart.
 
-On a document without `Meets.Label`, or whose `Results.Meet` shows another column, the startup log and `--check` list the suggestion "Grist's meet picker can't tell same-named meets apart" with the hint to run `bestyet-init`, and the Meets screen shows "The Grist document needs an update. See the app log for details." The app still starts. The tip stays until the app is restarted after `bestyet-init`.
+On a document without `Meets.Label`, or whose `Results.Meet` shows another column, the app log and `--check` list the suggestion "Grist's meet picker can't tell same-named meets apart" with the hint to run `bestyet-init`, and the Meets screen shows "The Grist document needs an update. See the app log for details." The app still works. The tip goes at the first check after `bestyet-init`.
 
 ### Reference formulas (to recreate the schema in a fresh document)
 
@@ -220,7 +220,7 @@ return min(dated, key=lambda r: r.Date).Meet if dated else tied[0].Meet
    - "‹ Meets", and the Meets tab here and on the meet forms, go up as Back does: back in history to the nearest Meets entry when one is behind, however many steps (reached from it in this tab, and that entry is still there), else Meets replaces the page in history. So Back from Meets never lands on a meet. Without scripting it is a plain link to Meets. The "‹" is not read out.
    - Edit meet at `/meets/<id>/edit`: the same form, filled in, with "Save" and "Cancel" side by side. After saving, the meet opens: back in history to the meet when it is the page behind, loaded fresh and still with Meets behind it, else in place of the form.
    - Cancel goes up as "‹ Meets" does, to Meets (New meet) or the meet (Edit meet): back in history to the nearest entry for it, else in place of the form.
-   - The forms are plain forms, so they work without scripting: saving opens the meet (303) and Cancel is a plain link. With scripting, the button is off while a form is sent, and a form waits 20 s before "Could not save. Check the connection and try again." with what was typed kept. Pages wait 10 s. While the app serves a page or a form, each Grist call gives up after 5 s; the init script and the startup check wait 15 s, so a slow write is not given up half-done.
+   - The forms are plain forms, so they work without scripting: saving opens the meet (303) and Cancel is a plain link. With scripting, the button is off while a form is sent, and a form waits 20 s before "Could not save. Check the connection and try again." with what was typed kept. Pages wait 10 s. While the app serves a page or a form, each Grist call gives up after 5 s; the init script and the document check wait 15 s, so a slow write is not given up half-done.
    - A card per athlete (heading in capitals), athletes by name. Rows as on Personal Bests: event (and implement) with the mark on the right, then the place ("1st", "2nd"), left out when empty or below 1.
    - One badge: "New PB" when `IsNewPB` is true, otherwise an outlined "PB" when `IsPB` is true.
    - Order within an athlete: events as on Personal Bests, then by implement. A result with no athlete, event or `Value` is hidden. With nothing to show: "No results yet."
@@ -249,6 +249,14 @@ Out of scope for v1: charts, offline queue, multi-user accounts, editing Athlete
 - Show Grist API errors as readable messages, never as raw tracebacks, and never include headers or keys. A form that Grist could not save is shown again as sent, with the message above it. For Add result, any failed Grist call while saving, a read before the add included, keeps the form as typed with "Could not save. Check the connection and try again." (with scripting the page is not replaced at all).
 - Meet form: a name and a date are needed ("Enter a name.", "Enter a date."); text is trimmed, and runs of spaces inside a name are stored as one. A meet with the same name (ignoring case and all extra spaces) and date as another is refused: "There is already a meet called “Name” on 18 Apr." with a link to it. The same name on another date is allowed.
 - Forms are only taken from the app's own pages: a request whose `Sec-Fetch-Site` is not `same-origin` or `none` (or, without it, whose `Origin` names another host) is refused (403), as there is no login.
+
+### When the document cannot be used
+
+- The app starts even when the check fails or Grist cannot be reached; only a missing or invalid setting stops it.
+- While it fails, every page says what is wrong and what to do (the check's findings included), with status 503. Nothing is read or saved: with scripting a sent form stays as typed with "Not saved: …", without it the page says "Nothing was saved."
+- The check runs every minute in the background, so no page waits for it, and the app recovers without a restart.
+- `/health` answers from the last check: 200 `{"status": "ok"}`, or 503 `{"status": "error", "reason": "..."}`. The reason says what is wrong and what to do, without the findings.
+- Neither shows the API key, the document id, the Grist address or what Grist replied.
 
 ## Environments and document initialisation
 
@@ -284,7 +292,7 @@ The script is exercised by its own tests: initialise a fresh TEST document, then
 
 ## Packaging
 
-- A small, non-root image with a healthcheck, writing nothing to disk.
+- A small, non-root image with a healthcheck (`/health`), writing nothing to disk.
 - Public defaults must be sensible for any user, not tied to one setup. The image, service and container are all named `bestyet`. `compose.example.yml` uses placeholder values (`GRIST_URL`, `GRIST_DOC_ID`, a secret `GRIST_API_KEY` from `.env`), a default `PORT` of 8585, no host-specific labels, no fixed `user:` unless the image needs one, and no volumes. Reverse-proxy and platform labels are optional extras shown as commented examples. Container naming conventions, hostnames and platform labels belong only in a private, untracked deployment file.
 - A README covering local development, environment variables, how to test from a phone, and deployment.
 

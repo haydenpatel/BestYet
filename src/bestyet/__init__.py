@@ -7,19 +7,14 @@ import httpx
 from flask import Flask, abort, redirect, render_template, request, url_for
 
 from bestyet import assets, dates, errors, marks, meet_form, meets, pbs, result_form
-from bestyet.check import (
-    MEET_LABEL_SUGGESTION,
-    MEET_LABEL_TIP,
-    ContractError,
-    format_suggestions,
-    keep_warnings,
-    require_contract,
-)
+from bestyet.check import MEET_LABEL_SUGGESTION, MEET_LABEL_TIP, keep_warnings
 from bestyet.config import Config, ConfigError
 from bestyet.data import Data, Meet, Result, current_data
 from bestyet.grist import REQUEST_TIMEOUT, GristClient, GristError
+from bestyet.status import Monitor
 
 LABEL_MOST = 60  # characters of a deleted result's description kept in the address
+NOT_SAVED_HEADER = "BestYet-Not-Saved"  # a form refused while the document cannot be used
 
 
 class StartupError(click.ClickException):
@@ -34,29 +29,18 @@ def create_app(
 ) -> Flask:
     """Create the app.
 
-    With no `config`, it is read from the environment. Unless `verify` is False, the Grist
-    document is checked against the schema contract first (read only, the same check as
-    `bestyet-init --check`), and a missing or invalid setting or a difference raises
-    `StartupError` with a message naming every problem; suggestions are logged as warnings
-    (and the meet-label tip shows on the Meets screen).
+    With no `config`, it is read from the environment; a missing or invalid setting raises
+    `StartupError` with a message naming every problem. Unless `verify` is False, the Grist
+    document is checked against the schema contract (read only, the same check as
+    `bestyet-init --check`), now and then every minute (status.py): while it fails or Grist
+    cannot be reached, every page says so instead. Suggestions are logged as warnings (and the
+    meet-label tip shows on the Meets screen).
     `transport` is for tests.
     """
     try:
         config = config or Config.from_env()
     except ConfigError as e:
         raise StartupError(str(e)) from None
-    suggestions: list[str] = []
-    if verify:
-        # The check may wait as long as the init script; requests later give up sooner.
-        with GristClient(
-            config.grist_url, config.grist_doc_id, config.grist_api_key, transport=transport
-        ) as check:
-            try:
-                suggestions = require_contract(check, config.keep_columns, config.label_key_end)
-            except ContractError as e:
-                raise StartupError(str(e)) from None
-            except GristError as e:
-                raise StartupError(f"Could not check the Grist document: {e}") from None
     # One client for the app's lifetime; it makes no request until it is used.
     client = GristClient(
         config.grist_url,
@@ -70,9 +54,11 @@ def create_app(
     app.config["BESTYET"] = config
     for warning in keep_warnings(config.keep_columns):
         app.logger.warning(warning)
-    if suggestions:  # they do not stop the app
-        app.logger.warning(format_suggestions(suggestions))
-    meet_tip = MEET_LABEL_TIP if MEET_LABEL_SUGGESTION in suggestions else None
+    monitor = Monitor(config, app.logger, transport)
+    app.extensions["bestyet_monitor"] = monitor
+    if verify:
+        monitor.check()
+        monitor.start()
     app.extensions["bestyet_data"] = Data(client)
     errors.register(app, config)
     assets.register(app)
@@ -94,6 +80,17 @@ def create_app(
             allowed = origin is None or urlsplit(origin).netloc == request.host
         if not allowed:
             abort(403, errors.OTHER_SITE)
+
+    @app.before_request
+    def say_what_is_wrong():
+        # Instead of every page, and before a form is taken: nothing is read or saved.
+        problem = monitor.problem
+        if problem is None or request.endpoint in ("health", "static"):
+            return None
+        sent = request.method not in ("GET", "HEAD", "OPTIONS")
+        page = render_template("unavailable.html", problem=problem, sent=sent)
+        # app.js keeps a sent form as it was rather than show this page.
+        return page, 503, {NOT_SAVED_HEADER: "1"} if sent else {}
 
     def find_meet(meet_id: int, all_meets: list[Meet]) -> Meet:
         """The named meet with this id, else 404."""
@@ -161,7 +158,7 @@ def create_app(
             "meets.html",
             meets=meets.newest_first(current_data().meets()),
             today=dates.today(config.tz),
-            tip=meet_tip,
+            tip=MEET_LABEL_TIP if MEET_LABEL_SUGGESTION in monitor.suggestions else None,
         )
 
     @app.get("/meets/new")
@@ -413,6 +410,9 @@ def create_app(
 
     @app.get("/health")
     def health():
-        return render_template("health.html")
+        """For monitoring and a container healthcheck; answered from the last check."""
+        if problem := monitor.problem:
+            return {"status": "error", "reason": problem.reason}, 503
+        return {"status": "ok"}
 
     return app

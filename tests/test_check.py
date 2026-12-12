@@ -493,7 +493,7 @@ def test_app_starts_on_a_matching_document():
 def test_the_check_waits_15_s_a_call_and_requests_5_s(monkeypatch):
     waits = []
     monkeypatch.setattr(
-        "bestyet.require_contract",
+        "bestyet.status.require_contract",
         lambda client, *_: waits.append(client._http.timeout) or [],
     )
     app = create_app(CONFIG, transport=initialised().transport)
@@ -501,34 +501,42 @@ def test_the_check_waits_15_s_a_call_and_requests_5_s(monkeypatch):
     assert app.extensions["bestyet_data"]._client._http.timeout == httpx.Timeout(5.0)
 
 
-def test_app_refuses_to_start_on_a_mismatch():
+def failing(fake, caplog):
+    """The reason `/health` gives and the log, for a document that fails the check."""
+    app = create_app(CONFIG, transport=fake.transport)
+    response = app.test_client().get("/health")
+    assert response.status_code == 503 and response.json["status"] == "error"
+    page = app.test_client().get("/")
+    assert page.status_code == 503
+    for text in (response.text, page.text, caplog.text):
+        assert KEY not in text and DOC not in text
+    return response.json["reason"], page.text, caplog.text
+
+
+def test_app_shows_a_mismatch_instead_of_the_app(caplog):
     fake = initialised()
     del fake.tables["Results"]["Mark"]
-    with pytest.raises(StartupError) as e:
-        create_app(CONFIG, transport=fake.transport)
-    assert "Results: column 'Mark' is missing" in e.value.format_message()
-    assert KEY not in e.value.format_message()
+    reason, page, logged = failing(fake, caplog)
+    assert reason == f"The Grist document does not match BestYet (1 difference). {FIX_HINT}"
+    assert "Results: column &#39;Mark&#39; is missing" in page
+    assert "Results: column 'Mark' is missing" in logged
 
 
-def test_app_refuses_to_start_without_the_summary_table_and_points_to_the_init_script():
+def test_app_points_to_the_init_script_without_the_summary_table(caplog):
     fake = initialised()
     del fake.tables[schema.SUMMARY.id]
     fake.views.clear()  # with the page there, the summary table needs a fix in Grist
-    with pytest.raises(StartupError) as e:
-        create_app(CONFIG, transport=fake.transport)
-    message = e.value.format_message()
-    assert f"table {schema.SUMMARY.id!r} is missing" in message
-    assert message.endswith(FIX_HINT)
+    reason, page, _ = failing(fake, caplog)
+    assert f"table &#39;{schema.SUMMARY.id}&#39; is missing" in page
+    assert reason.endswith(FIX_HINT)
 
 
-def test_app_says_which_differences_to_fix_in_grist():
+def test_app_says_which_differences_to_fix_in_grist(caplog):
     fake = initialised()
     fake.tables["Events"]["Kind"]["type"] = "Text"
-    with pytest.raises(StartupError) as e:
-        create_app(CONFIG, transport=fake.transport)
-    message = e.value.format_message()
-    assert "Events.Kind has type Text, contract says Choice (fix in Grist)" in message
-    assert message.endswith("bestyet-init does not change these: fix them in Grist.")
+    reason, page, _ = failing(fake, caplog)
+    assert "Events.Kind has type Text, contract says Choice (fix in Grist)" in page
+    assert reason.endswith("bestyet-init does not change these: fix them in Grist.")
 
 
 def test_app_starts_with_suggestions_and_logs_them(caplog):
@@ -579,14 +587,12 @@ def test_the_meets_screen_has_no_tip_for_other_suggestions():
     assert page.status_code == 200 and MEET_LABEL_TIP not in page.text
 
 
-def test_app_refuses_to_start_on_a_different_formula():
+def test_app_shows_a_different_formula(caplog):
     fake = initialised()
     fake.tables["Results"]["IsPB"]["formula"] = "True"
-    with pytest.raises(StartupError) as e:
-        create_app(CONFIG, transport=fake.transport)
-    message = e.value.format_message()
-    assert "Results.IsPB has a different formula from the contract" in message
-    assert message.endswith(FIX_HINT)
+    reason, page, _ = failing(fake, caplog)
+    assert "Results.IsPB has a different formula from the contract" in page
+    assert reason.endswith(FIX_HINT)
 
 
 def test_app_logs_nothing_for_a_kept_column(caplog):
@@ -596,15 +602,6 @@ def test_app_logs_nothing_for_a_kept_column(caplog):
     assert config.keep_columns == ("Meets.ResultCount",)
     create_app(config, transport=fake.transport)
     assert "Suggestions" not in caplog.text and "BESTYET_KEEP_COLUMNS" not in caplog.text
-
-
-def test_app_startup_reports_grist_failure_without_the_key():
-    fake = initialised()
-    fake.fail_on = "/tables"
-    with pytest.raises(StartupError) as e:
-        create_app(CONFIG, transport=fake.transport)
-    assert "Could not check the Grist document" in e.value.format_message()
-    assert KEY not in e.value.format_message()
 
 
 def test_app_startup_loads_config_from_the_environment(monkeypatch):
