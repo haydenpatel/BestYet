@@ -116,8 +116,9 @@ def test_every_page_says_what_is_wrong_and_reads_nothing(app, switch, fake, path
     calls = switch.calls
     response = app.test_client().get(path)
     assert response.status_code == 503
-    assert "does not match BestYet" in response.text and "run bestyet-init" in response.text
-    assert "Nothing was saved." not in response.text
+    assert "does not match BestYet" in response.text
+    assert "run <code>bestyet-init</code>" in response.text
+    assert "Not saved." not in response.text
     assert NOT_SAVED not in response.headers
     assert switch.calls == calls  # no request waits on Grist
     assert app.test_client().get("/health").status_code == 503
@@ -136,7 +137,7 @@ def test_a_form_is_refused_and_nothing_is_written(app, switch, fake, path):
     response = app.test_client().post(f"{path}?athlete=1", data=data)
     assert response.status_code == 503
     assert response.headers[NOT_SAVED] == "1"
-    assert "Nothing was saved." in response.text
+    assert "Not saved." in response.text
     assert switch.calls == calls and fake.writes == []
 
 
@@ -281,3 +282,30 @@ def test_an_unexpected_error_logs_where_it_was_raised_without_its_message(app, s
     assert health(app) == 503
     assert "RuntimeError raised at:" in caplog.text and "in explode" in caplog.text
     assert not any(secret in caplog.text for secret in (KEY, DOC, HOST))
+
+
+@pytest.mark.parametrize("code, name", [(401, "GRIST_API_KEY"), (404, "GRIST_DOC_ID"), (500, None)])
+def test_the_page_leads_in_plain_words_and_keeps_the_rest_for_admins(app, switch, code, name):
+    switch.answer = status_answer(code)
+    check(app)
+    check(app)
+    page = app.test_client().get("/").text
+    plain, admins = page.split('<section class="admins"')
+    assert "BestYet isn’t working right now" in plain
+    assert "Grist" not in plain.split("<header>")[1]
+    assert "For admins" in admins and f"(HTTP {code})" in admins
+    if name:
+        assert f"Check <code>{name}</code>." in admins
+
+
+def test_names_are_code_on_the_page_only(app, fake, caplog):
+    del fake.tables["Results"]["Mark"]
+    check(app)
+    reason = app.test_client().get("/health").json["reason"]
+    assert "run bestyet-init:" in reason
+    for text in (reason, caplog.text):
+        assert "`" not in text and "<code>" not in text
+
+
+def test_text_is_escaped_before_names_are_marked():
+    assert status.as_code("<b> GRIST_URL") == "&lt;b&gt; <code>GRIST_URL</code>"

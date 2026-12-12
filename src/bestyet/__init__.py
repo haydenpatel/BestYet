@@ -11,7 +11,7 @@ from bestyet.check import MEET_LABEL_SUGGESTION, MEET_LABEL_TIP, keep_warnings
 from bestyet.config import Config, ConfigError
 from bestyet.data import Data, Meet, Result, current_data
 from bestyet.grist import REQUEST_TIMEOUT, GristClient, GristError
-from bestyet.status import Monitor
+from bestyet.status import Monitor, as_code
 
 LABEL_MOST = 60  # characters of a deleted result's description kept in the address
 NOT_SAVED_HEADER = "BestYet-Not-Saved"  # a form refused while the document cannot be used
@@ -65,6 +65,7 @@ def create_app(
     app.add_template_filter(marks.format_value, "mark")
     app.add_template_filter(dates.display, "day")
     app.add_template_filter(meets.ordinal, "place")
+    app.add_template_filter(as_code, "code")
 
     @app.before_request
     def same_origin_only():

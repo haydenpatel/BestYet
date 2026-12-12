@@ -253,7 +253,7 @@ Out of scope for v1: charts, offline queue, multi-user accounts, editing Athlete
 ### When the document cannot be used
 
 - The app starts even when the check fails or Grist cannot be reached; only a missing or invalid setting stops it.
-- While it fails, every page says what is wrong and what to do (the check's findings included), with status 503. Nothing is read or saved: with scripting a sent form stays as typed with "Not saved: …", without it the page says "Nothing was saved."
+- While it fails, every page says, with status 503, that BestYet isn't working right now and will come back once fixed, then in a secondary "For admins" block what is wrong and what to do (the check's findings included), with command and setting names set as code. Nothing is read or saved: with scripting a sent form stays as typed with "Not saved: …", without it the page says "Not saved."
 - The check runs every minute in the background, so no page waits for it, and the app recovers without a restart, at the first good check.
 - After a good check, a failure that may pass by itself (no answer, a timeout, HTTP 429 or 5xx) counts only when the next check fails too. A document that fails the contract, and any other failure, counts at once.
 - `/health` answers from the last check: 200 `{"status": "ok"}`, or 503 `{"status": "error", "reason": "..."}`. The reason says what is wrong and what to do, without the findings.

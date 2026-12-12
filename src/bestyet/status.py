@@ -11,11 +11,13 @@ the API key, the document id, the server's address or what Grist replied.
 """
 
 import logging
+import re
 import threading
 import traceback
 from dataclasses import dataclass
 
 import httpx
+from markupsafe import Markup, escape
 
 from bestyet.check import (
     ContractError,
@@ -28,6 +30,14 @@ from bestyet.config import Config
 from bestyet.grist import GristClient, GristError
 
 RECHECK_SECONDS = 60.0
+# The command and setting names that the page sets as code. The text itself stays plain, for
+# `/health` and the log.
+_CODE = re.compile(r"\b(bestyet-init|(?:GRIST|BESTYET)(?:_[A-Z]+)+)\b")
+
+
+def as_code(text: str) -> Markup:
+    """The text escaped for a page, with those names marked as code."""
+    return Markup(_CODE.sub(r"<code>\1</code>", str(escape(text))))
 
 
 @dataclass(frozen=True)
