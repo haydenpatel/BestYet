@@ -32,3 +32,6 @@ build/
 
 # Claude Code local config (agents, worktrees)
 .claude/
+
+# Logs
+*.log
