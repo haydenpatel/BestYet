@@ -1,5 +1,6 @@
 # Private, environment-specific context. Never commit.
 handover.md
+design-decisions.md
 
 # Secrets and local config
 .env
