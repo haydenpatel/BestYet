@@ -3,8 +3,8 @@
 
 # Work happens on branches and reaches main only through a squash-merged PR.
 branch=$(git symbolic-ref --short -q HEAD)
-# A new repo's first commit goes on main, and DEVPRACTICES_ALLOW_MAIN=1 skips the guard once.
-if [ "$branch" = "main" ] && [ -z "${DEVPRACTICES_ALLOW_MAIN:-}" ] && git rev-parse -q --verify HEAD >/dev/null 2>&1; then
+# A new repo's first commit goes on main, and ALLOW_MAIN_COMMIT=1 skips the guard once.
+if [ "$branch" = "main" ] && [ -z "${ALLOW_MAIN_COMMIT:-}" ] && git rev-parse -q --verify HEAD >/dev/null 2>&1; then
   echo "pre-commit: refusing to commit on main. Create a branch first." >&2
   exit 1
 fi
